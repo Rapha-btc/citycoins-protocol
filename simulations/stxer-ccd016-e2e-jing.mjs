@@ -8,8 +8,17 @@
 //   -> fuel-fair-book: all STX proceeds (less the Lazer fee float) to the book
 //   -> real MIA holders place offers at 95-100% of par, sized so their asks sum to
 //      EXACTLY the book's budget -> cross-book fills every offer, spends 100%, burns the MIA.
-// env: RECALL (0|1), MODE (jing|split), TAKE_SATS (88500000), MAX_ROUTER_SWAPS (10), FORK_OFFSET (30)
-import { harness, proposal, Cl, VAULT, BOOK, CALLER, TREASURY, MIA, MARKET, SBTC, DEP } from './_ccip028-fork.mjs';
+// env: RECALL (0|1), MODE (jing|split|active), JING_BID_STX, ZEST_LP_STX, SWAPS,, TAKE_SATS (88500000), MAX_ROUTER_SWAPS (10), FORK_OFFSET (30)
+import { harness, proposal, Cl, VAULT, BOOK, CALLER, TREASURY, MIA, MARKET, SBTC, DEP, STX_HOLDER } from './_ccip028-fork.mjs';
+
+// MODE=active: no jing-place; after the window, JING_BID_STX rests as a bid on Jing (pegged at the mid)
+// and ZEST_LP_STX goes into the Zest pool 3 bin at tick(mid); SWAPS vault router-swaps then route
+// Jing -> Zest -> Bitflow DLMM (-> XYK/Velar)
+const JING_BID = BigInt(process.env.JING_BID_STX || 700) * 1000000n;
+const ZEST_LP = BigInt(process.env.ZEST_LP_STX || 700) * 1000000n;
+const SWAPS = Number(process.env.SWAPS || 3);
+const ZEST_POOL = 'SP2NK9P261ZN3ZG2M1DS68PCJCRDFZVFMPYA6ZEST.clmm-pool-v1';
+const ZEST_WSTX = 'SP1A27KFY4XERQCCRCARCYD1CC5N7M6688BSYADJ7.wstx';
 
 // RECALL=1: after the router stops, a DAO proposal (3 real approvers) recalls the unsold sBTC to the rewards treasury
 const RECALL = process.env.RECALL === '1';
@@ -49,7 +58,27 @@ async function main() {
   await h.call('fund-from-treasury', CALLER, VAULT, 'fund-from-treasury', [], function o(v) { return v.includes('(opened true)'); });
   const batch = await h.bal('vault sBTC (the batch)', VAULT);
 
+  if (MODE === 'active') {
+    await h.advance('advance 289 Bitcoin blocks (window passes; nothing placed on Jing)', 289);
+    let u0 = await lazer();
+    await h.call(`a real STX holder bids ${Number(JING_BID) / 1e6} STX on Jing, pegged at the mid`, TAKER, MARKET, 'deposit-token-y',
+      [Cl.uint(JING_BID), Cl.uint(HUGE), Cl.some(Cl.uint(0)), Cl.principal(WSTX), Cl.stringAscii('wstx')], okv);
+    if (await h.read('bid pending?', MARKET, `(is-some (get-token-y-pending-deposit '${TAKER}))`) === 'true') {
+      u0 = await lazer();
+      await h.call('keeper settle-token-y-deposit (rests the bid)', CALLER, MARKET, 'settle-token-y-deposit', [Cl.principal(TAKER), u0.cv, Cl.principal(WSTX), Cl.stringAscii('wstx')], okv);
+    }
+    const tm = Math.floor(Math.log(1e10 / Number(u0.mid)) / Math.log(1.01));
+    await h.call(`a whale adds ${Number(ZEST_LP) / 1e6} STX to Zest pool 3, bin ${tm} (the mid)`, STX_HOLDER, ZEST_POOL, 'add-to-position',
+      [Cl.principal(SBTC), Cl.principal(ZEST_WSTX), Cl.uint(3), Cl.int(tm), Cl.uint(0), Cl.uint(ZEST_LP), Cl.uint(0), Cl.uint(2n ** 127n), Cl.uint(0)], okv);
+    for (let i = 1; i <= SWAPS; i++) {
+      if (i > 1) await h.advance(`advance 1 Bitcoin block before router-swap ${i}`, 1);
+      const r = await h.call(`router-swap ${i}`, CALLER, VAULT, 'router-swap', [(await lazer()).cv], okv);
+      // per-venue split (jing-in / zest-in / dlmm-in / xyk-in / velar-in) is in the router's smart-swap print event of this step
+      console.log(`router-swap ${i}: ${String(r.result).match(/\(out u\d+\)|\(unsold u\d+\)/g)?.join(' ')}`);
+    }
+  }
   // --- passive phase: rest the whole batch on Jing
+  if (MODE !== 'active') {
   let u = await lazer();
   await h.call('jing-place: the whole batch rests on Jing at mid + 1 bp', CALLER, VAULT, 'jing-place', [u.cv], okv);
   const pending = await h.read('vault deposit pending on the market?', MARKET, `(is-some (get-token-x-pending-deposit '${VAULT}))`);
@@ -69,6 +98,7 @@ async function main() {
   console.log(`Jing: taker got ${takerGot} sats; vault STX ${Number(vaultStxJing) / 1e6}`);
   h.report.jing = { takerGotSats: takerGot.toString(), vaultStx: vaultStxJing.toString() };
 
+  }
   // --- active phase (split only): reclaim the rest after the window, router-swap it
   if (MODE === 'split') {
     await h.advance('advance 289 Bitcoin blocks (the 288-block Jing window passes)', 289);
