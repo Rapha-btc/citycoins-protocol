@@ -56,7 +56,7 @@ Why the two runs differ: at block 979,446 the pools' prices sat further below Py
 
 1. **Keep the 1% limit.** Each 0.01 sBTC swap fits within it today. Widening to 1.5% or 2% would only matter for bigger one-shot sales, which the vault never makes.
 2. **Sell the bulk through Jing at about Pyth + 11 bps.** Announce it so takers come. The vault pegs its order at Pyth + 1 bp (`set-maker-spread-bps u1` in the activation proposal). The other ~10 bps are built into the live market (`markets-sbtc-stx-jing-v6-5`): every taker pays the maker a 20 bp rebate (`TAKER_REBATE_BPS u20`, more if the taker's price update is stale), and the market keeps a 10 bp fee (`FEE_BPS u10`). Net for the vault: about +11 bps over Pyth. No change to the proposal is needed.
-3. **A longer Jing window (up to 1,008 blocks, one week) gives the patient leg more time.** Set it in the activation proposal (`set-window-blocks`). 864 blocks (6 days) leaves a day for the router before the next weekly rewards arrive.
+3. **A longer Jing window gives the patient leg more time.** Set it in the activation proposal (`set-window-blocks`; the vault allows up to 1,008 blocks, one week). **576 to 720 blocks (4 to 5 days)** still leaves 2 to 3 days (288 to 432 Bitcoin blocks) for the router before the next weekly rewards arrive. At up to 0.01 sBTC per block, that's room for 2.9 to 4.3 sBTC on paper, well above the 0.9 to sell.
 
 ## Addendum: the same test inside the real vault (Dec 9, 2026)
 
