@@ -4,8 +4,15 @@
 //   -> fuel-fair-book (vault STX -> book) -> 3 real MIA holders place offers
 //   at or below par -> cross-book fills them best price first and burns the MIA.
 // Offers are sized from the book's budget so the last one fills only partly.
-// env: SWAPS (3), FORK_OFFSET (30)
-import { harness, Cl, VAULT, BOOK, CALLER, TREASURY, MIA } from './_ccip028-fork.mjs';
+// env: SWAPS (3), FORK_OFFSET (30), ZEST_LP_STX (0), CHUNK_SATS (1000000, via the ccip028 line)
+import { harness, Cl, VAULT, BOOK, CALLER, TREASURY, MIA, SBTC, STX_HOLDER } from './_ccip028-fork.mjs';
+
+// optional: before the swaps, a real STX whale adds ZEST_LP_STX to Zest pool 3
+// (the router's Zest venue), split over the bins at tick(mid)-1, tick(mid), tick(mid)+1
+const ZEST_LP = BigInt(process.env.ZEST_LP_STX || 0) * 1000000n;
+const ZEST_POOL = 'SP2NK9P261ZN3ZG2M1DS68PCJCRDFZVFMPYA6ZEST.clmm-pool-v1';
+const WSTX = 'SP1A27KFY4XERQCCRCARCYD1CC5N7M6688BSYADJ7.wstx';
+const CHUNK = BigInt(process.env.CHUNK_SATS || 1000000);
 
 const SWAPS = Number(process.env.SWAPS || 3);
 const FUND = 90000000n;
@@ -20,7 +27,17 @@ const h = harness(process.env.SIM_RESULTS_DIR || 'simulations/results/ccd016-e2e
 const stx = async function stx(label, who) { return h.uint(await h.read(label, VAULT, `(stx-get-balance '${who})`)); };
 const mia = async function mia(label, who) { return h.uint(await h.read(label, MIA, `(get-balance '${who})`)); };
 
+async function zestBins(label, ticks) {
+  let x = 0n, y = 0n;
+  for (const t of ticks) {
+    const v = await h.read(`${label} zest bin ${t}`, ZEST_POOL, `(get-bin-state u3 ${t})`);
+    x += BigInt(v.match(/balance-x u(\d+)/)[1]); y += BigInt(v.match(/balance-y u(\d+)/)[1]);
+  }
+  return { x, y };
+}
+
 async function main() {
+  if (CHUNK !== 1000000n) process.env.PROPOSAL_EDITS = JSON.stringify([['set-max-chunk-sats u1000000', `set-max-chunk-sats u${CHUNK}`]]);
   await h.setup({ offset: Number(process.env.FORK_OFFSET || 30) });
   const par1M = h.uint(await h.read('par: uSTX for 1M MIA', BOOK, `(get-par-ustx u${1000000n * M})`));
   console.log(`par ${Number(par1M) / 1e6} STX per 1M MIA`);
@@ -31,10 +48,34 @@ async function main() {
   await h.call('fund-from-treasury', CALLER, VAULT, 'fund-from-treasury', [], function o(v) { return v.includes('(opened true)'); });
   await h.advance('advance 289 Bitcoin blocks (the 288-block Jing window passes)', 289);
   await h.read('window elapsed', VAULT, '(window-elapsed)', 'true');
+  let ticks = [];
+  if (ZEST_LP > 0n) {
+    const key = process.env.FAKTORY_API_KEY || 'jc_e4d2e10396eef95215a7afd492f42d743a3325739d29200c2a28b256f778be01';
+    const { data } = await h.json('https://faktory-dao-backend.vercel.app/api/auction/pyth-lazer-update?pair=sbtc-stx', { headers: { 'x-api-key': key } });
+    // same tick the router derives: floor(log_1.01(sats per uSTX)), sats per uSTX = 1e10 / mid
+    const tm = Math.floor(Math.log(1e10 / Number(data.mid)) / Math.log(1.01));
+    ticks = [tm - 1, tm, tm + 1];
+    h.report.zest = { mid: data.mid, tickMid: tm, ticks, lpUstx: ZEST_LP.toString() };
+    const before = await zestBins('before LP', ticks);
+    for (const t of ticks) {
+      const dy = ZEST_LP / 3n;
+      await h.call(`whale adds ${Number(dy) / 1e6} STX to Zest pool 3, bin ${t}`, STX_HOLDER, ZEST_POOL, 'add-to-position',
+        [Cl.principal(SBTC), Cl.principal(WSTX), Cl.uint(3), Cl.int(t), Cl.uint(0), Cl.uint(dy), Cl.uint(0), Cl.uint(2n ** 127n), Cl.uint(0)]);
+    }
+    const after = await zestBins('after LP', ticks);
+    console.log(`zest bins ${ticks.join(',')}: STX ${Number(before.y) / 1e6} -> ${Number(after.y) / 1e6}`);
+  }
   for (let i = 1; i <= SWAPS; i++) {
     if (i > 1) await h.advance(`advance 1 Bitcoin block before swap ${i}`, 1);
+    const z0 = ticks.length ? await zestBins(`before swap ${i}`, ticks) : null;
+    const v0 = await h.bal(`vault sBTC before swap ${i}`, VAULT);
     const u = await h.update(`lazer ${i}`);
-    await h.call(`router-swap ${i}`, CALLER, VAULT, 'router-swap', [u.cv], function sold(v) { return v.includes('(unsold u0)'); });
+    await h.call(`router-swap ${i}`, CALLER, VAULT, 'router-swap', [u.cv]);
+    const sold = v0 - await h.bal(`vault sBTC after swap ${i}`, VAULT);
+    const z1 = ticks.length ? await zestBins(`after swap ${i}`, ticks) : null;
+    const viaZest = z1 ? z1.x - z0.x : 0n;
+    console.log(`swap ${i}: sold ${sold} sats, of which ${viaZest} into Zest (${z1 ? Number(z0.y - z1.y) / 1e6 : 0} STX out of Zest)`);
+    (h.report.swaps ||= []).push({ sold: sold.toString(), viaZest: viaZest.toString() });
   }
   const vaultStx = await stx('vault STX after swaps', VAULT);
 
