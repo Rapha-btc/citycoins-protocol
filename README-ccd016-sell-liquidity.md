@@ -8,7 +8,7 @@ The vault's `router-swap` calls the router's `smart-swap-sbtc-for-stx`. That fun
 
 ## TL;DR
 
-- **Right now, in one shot, the router sells about 0.017 sBTC within 1% of Pyth, 0.10 sBTC within 1.5%, and 0.28 sBTC within 2%.** These numbers are simulated on a fork of the current chain (see "Depth by slippage limit").
+- **Depth within the limit moves a lot from block to block.** In one shot, within 1% of Pyth, the router sold 0.0012 sBTC in Friedger's run, 0.017 sBTC at block 9,683,170, and 0.078 sBTC a little later (vault addendum). At block 9,683,170 it sold 0.10 sBTC within 1.5% and 0.28 sBTC within 2% (see "Depth by slippage limit").
 - **The vault never sells in one shot.** It sells at most **0.01 sBTC per swap and one swap per Bitcoin block**. At 1%, each swap fits in today's depth.
 - **One-shot numbers are pessimistic.** Between Bitcoin blocks, on mainnet, arbitrage bots restock DLMM, XYK and Velar, makers rest orders on the Jing book, and Zest's liquidity moves back to the price. A fork with no other traders can't show any of that.
 - **Depth swings with market conditions.** Friedger's earlier run (block 979,446) sold only 0.0012 sBTC at 1%. Two hours later, the same 1% limit sold 0.017 sBTC. When the pools lag Pyth, the band is thin. When they catch up, it's deeper.
