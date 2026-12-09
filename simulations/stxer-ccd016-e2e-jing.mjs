@@ -23,6 +23,12 @@ const ZEST_WSTX = 'SP1A27KFY4XERQCCRCARCYD1CC5N7M6688BSYADJ7.wstx';
 // RECALL=1: after the router stops, a DAO proposal (3 real approvers) recalls the unsold sBTC to the rewards treasury
 const RECALL = process.env.RECALL === '1';
 const RECALL_NAME = 'sim-recall-unsold-sbtc';
+// BOOK_FILL_PCT<100: sellers only absorb that share of the budget (thin book);
+// BOOK_RECALL=1: a DAO proposal then sends the leftover book STX to the mining treasury (dao-recall-stx)
+const BOOK_FILL_PCT = BigInt(process.env.BOOK_FILL_PCT || 100);
+const BOOK_RECALL = process.env.BOOK_RECALL === '1';
+const BOOK_RECALL_NAME = 'sim-recall-book-stx';
+const MINING_TREASURY = 'SP8A9HZ3PKST0S42VM9523Z9NV42SZ026V4K39WH.ccd002-treasury-mia-mining-v3';
 
 const MODE = process.env.MODE || 'jing';
 const TAKE_SATS = BigInt(process.env.TAKE_SATS || 88500000);
@@ -48,7 +54,10 @@ async function sellers() {
 }
 
 async function main() {
-  await h.setup({ offset: Number(process.env.FORK_OFFSET || 30), extra: RECALL ? [[RECALL_NAME, proposal([`(contract-call? '${VAULT} dao-recall-sbtc)`])]] : [] });
+  await h.setup({ offset: Number(process.env.FORK_OFFSET || 30), extra: [
+    ...(RECALL ? [[RECALL_NAME, proposal([`(contract-call? '${VAULT} dao-recall-sbtc)`])]] : []),
+    ...(BOOK_RECALL ? [[BOOK_RECALL_NAME, proposal([`(contract-call? '${BOOK} dao-recall-stx)`])]] : []),
+  ] });
   const parScaled = h.uint(await h.read('par-scaled (set by CCIP-028)', BOOK, '(get-par-scaled)'));
   h.report.mode = MODE;
 
@@ -134,9 +143,10 @@ async function main() {
   const kept = await stx('vault STX kept back (Lazer fee float)', VAULT);
   console.log(`book budget ${Number(budget) / 1e6} STX (vault had ${Number(vaultStx) / 1e6}, keeps ${Number(kept) / 1e6} fee float); vault sBTC left ${vaultSbtcEnd}`);
 
-  // --- offers summing to exactly the budget
+  // --- offers summing to exactly the budget (or BOOK_FILL_PCT of it: a thin book)
+  const target = budget * BOOK_FILL_PCT / 100n;
   const who = await sellers();
-  let remaining = budget, n = 0;
+  let remaining = target, n = 0;
   const offers = [];
   for (const owner of who) {
     if (remaining === 0n) break;
@@ -151,18 +161,27 @@ async function main() {
     offers.push({ owner, amount, ask, before: await stx(`seller ${n} STX before`, owner) });
     remaining -= ask;
   }
-  h.check('offers sum to exactly the budget', remaining.toString(), '0');
+  h.check(BOOK_FILL_PCT === 100n ? 'offers sum to exactly the budget' : `offers sum to exactly ${BOOK_FILL_PCT}% of the budget`, remaining.toString(), '0');
   const supply0 = h.uint(await h.read('MIA supply before', MIA, '(get-total-supply)'));
-  const r = await h.call('cross-book: every offer filled, all STX spent, MIA burned', CALLER, BOOK, 'cross-book', [], okv);
+  const r = await h.call('cross-book: every offer filled, MIA burned', CALLER, BOOK, 'cross-book', [], okv);
   const acquired = BigInt(String(r.result).match(/acquired u(\d+)/)[1]);
   const spent = BigInt(String(r.result).match(/spent u(\d+)/)[1]);
-  h.check('cross-book spent 100% of the budget', spent.toString(), budget.toString());
-  h.check('book STX left', (await stx('book STX after', BOOK)).toString(), '0');
+  h.check(`cross-book spent ${BOOK_FILL_PCT}% of the budget`, spent.toString(), target.toString());
+  const left = budget - target;
+  h.check('book STX left', (await stx('book STX after', BOOK)).toString(), left.toString());
   h.check('no offers left on the book', await h.read('offer count after', BOOK, '(get-offer-count)'), 'u0');
   h.check('MIA supply fell by exactly what was bought (burned)', (supply0 - h.uint(await h.read('MIA supply after', MIA, '(get-total-supply)'))).toString(), acquired.toString());
   for (const [i, o] of offers.entries()) h.check(`seller ${i + 1} paid in full`, ((await stx(`seller ${i + 1} STX after`, o.owner)) - o.before).toString(), o.ask.toString());
-  h.report.book = { budget: budget.toString(), spent: spent.toString(), burnedMia: acquired.toString(), offers: offers.length };
-  console.log(`cross-book: spent ${Number(spent) / 1e6} STX (100%), burned ${Number(acquired / 1000000n)} MIA across ${offers.length} offers`);
+  h.report.book = { budget: budget.toString(), spent: spent.toString(), burnedMia: acquired.toString(), offers: offers.length, left: left.toString() };
+  if (BOOK_RECALL) {
+    const m0 = await stx('mining treasury STX before the recall', MINING_TREASURY);
+    await h.signal3('DAO recall of the unspent book STX (dao-recall-stx)', `${DEP}.${BOOK_RECALL_NAME}`);
+    h.check('book STX after the recall', (await stx('book STX after the recall', BOOK)).toString(), '0');
+    h.check('mining treasury got back exactly the unspent STX', ((await stx('mining treasury STX after the recall', MINING_TREASURY)) - m0).toString(), left.toString());
+    h.report.book.recalledUstx = left.toString();
+    console.log(`recalled ${Number(left) / 1e6} STX to the mining treasury`);
+  }
+  console.log(`cross-book: spent ${Number(spent) / 1e6} STX (${BOOK_FILL_PCT}%), burned ${Number(acquired / 1000000n)} MIA across ${offers.length} offers`);
   h.done();
 }
 main().catch(h.fail);

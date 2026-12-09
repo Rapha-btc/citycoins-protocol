@@ -135,8 +135,11 @@ A taker buys 0.885 sBTC on Jing; after the window, `jing-reclaim` brings 0.017 h
 **9. Split, then the DAO recalls the unsold sBTC.** https://stxer.xyz/simulations/mainnet/c494c18ad11f2a3bc1c7f49afb55f05b
 Jing takes 0.5 sBTC, and the router sells 0.011 before the floor. A DAO proposal calling `dao-recall-sbtc` (3 real approvers) returns the unsold 0.39 sBTC to the rewards treasury, leaving the vault at 0. The 122,047 STX of proceeds still cross 100% on the book (61.3M MIA burned).
 
-Scripts: `simulations/stxer-router-depth-by-slippage.mjs`, `stxer-ccd016-vault-depth.mjs`, `stxer-ccd016-e2e-to-book.mjs` (`ZEST_LP_STX`), `stxer-ccd016-e2e-jing.mjs` (`MODE=jing|split|active`, `RECALL=1`).
+Scripts: `simulations/stxer-router-depth-by-slippage.mjs`, `stxer-ccd016-vault-depth.mjs`, `stxer-ccd016-e2e-to-book.mjs` (`ZEST_LP_STX`), `stxer-ccd016-e2e-jing.mjs` (`MODE=jing|split|active`, `RECALL=1`, `BOOK_FILL_PCT`, `BOOK_RECALL=1`).
 
 **10. Active phase through Jing + Zest + Bitflow in one swap.** https://stxer.xyz/simulations/mainnet/b6b69ba4c05039949e153a4bf252afcf
 After the window (nothing placed on Jing), a real STX holder rests a 700 STX bid on Jing pegged at the mid (steps 16 and 18), and a whale adds 700 STX to the Zest bin at the mid (step 19). Vault `router-swap` 1 (step 20) then splits its 0.01 sBTC across **Jing 293,483 + Zest 272,119 + Bitflow DLMM 434,398 sats**. Swaps 2 and 3 (steps 22, 24) go all to DLMM, because the bid and the Zest bin are used up.
 Then `dao-recall-sbtc` returns the unsold 0.87 sBTC to the treasury (steps 27–29), `fuel-fair-book` (step 35) sends the 7,124 STX to the book, and `cross-book` (step 41) spends 100% and burns 3.49M MIA. The venue split is in the router's `smart-swap-sbtc-for-stx` print event in each swap step.
+
+**11. Thin fair book: the DAO recalls the unspent STX.** https://stxer.xyz/simulations/mainnet/0f7baac1b6e6ab2dae1b05e243cf303a
+Jing sells all 0.9 sBTC (212,879 STX), but sellers only offer 60% of it: `cross-book` spends 127,727 STX and burns 64.0M MIA across 7 offers. A DAO proposal calling `dao-recall-stx` (3 real approvers) sends the other 85,152 STX to the mining treasury, leaving the book at 0.
