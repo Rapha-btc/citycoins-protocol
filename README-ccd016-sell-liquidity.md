@@ -57,3 +57,38 @@ Why the two runs differ: at block 979,446 the pools' prices sat further below Py
 1. **Keep the 1% limit.** Each 0.01 sBTC swap fits within it today. Widening to 1.5% or 2% would only matter for bigger one-shot sales, which the vault never makes.
 2. **Sell the bulk through Jing at Pyth + spread.** Announce it so takers come. Note that the activation proposal currently sets `set-maker-spread-bps u1` (+1 bp); change it if you're announcing +11 bps.
 3. **A longer Jing window (up to 1,008 blocks, one week) gives the patient leg more time.** Set it in the activation proposal (`set-window-blocks`). 864 blocks (6 days) leaves a day for the router before the next weekly rewards arrive.
+
+## Addendum: the same test inside the real vault (Dec 9, 2026)
+
+The tables above call the router directly. Here the **vault itself** sells, end to end, on a fork of the current mainnet.
+
+**What each simulation does:**
+1. Deploys the book, the vault (latest committed bytes, router v6-1) and the CCIP-028 activation proposal. **The only change per run is the proposal's `set-slippage-bps` line** (u100, u150 or u200).
+2. The 3 real approvers execute CCIP-028.
+3. **Step 11:** `fund-from-treasury` moves 0.9 sBTC into the vault.
+4. The 288-block Jing window passes.
+5. **Steps 16, 20, 24:** three vault `router-swap` calls, one Bitcoin block apart, each with a fresh Pyth Lazer update.
+
+To verify, open a link, go to step 16, 20 or 24, and read `unsold` in the result (sold = chunk − unsold), or the vault's sBTC transfers in that step.
+
+### Real chunk from the proposal: 0.01 sBTC per swap
+
+| Limit | Simulation | Sold at steps 16 / 20 / 24 |
+|---|---|---|
+| 1% | https://stxer.xyz/simulations/mainnet/7ecd2b8fd3b971d28286cf1ffca3a9b0 | 0.01 / 0.01 / 0.01 (all filled) |
+| 1.5% | https://stxer.xyz/simulations/mainnet/5fa25290be2f0e5c8f841c4e9670463d | 0.01 / 0.01 / 0.01 (all filled) |
+| 2% | https://stxer.xyz/simulations/mainnet/d79137828d0592f0a79254b74e3a2841 | 0.01 / 0.01 / 0.01 (all filled) |
+
+**Widening the limit changes nothing at 0.01 sBTC per swap:** every swap fills in full at 1%. STX received is the same in all three runs, because the limit is only a floor, not the price you get.
+
+### For comparison: a 0.1 sBTC chunk per swap
+
+| Limit | Simulation | Sold at steps 16 / 20 / 24 |
+|---|---|---|
+| 1% | https://stxer.xyz/simulations/mainnet/334392b07f0fb5a0f820a09d6f977a3c | 0.078 / 0 / 0 |
+| 1.5% | https://stxer.xyz/simulations/mainnet/3e7f681af362fd611ea0e09439036315 | 0.1 / 0.1 / 0.045 |
+| 2% | https://stxer.xyz/simulations/mainnet/c2ff236ad6069f8c29c2e7d4a94c4510 | 0.1 / 0.1 / 0.1 |
+
+The limit only matters with much bigger chunks. **The zeros at 1% are pessimistic:** on the fork nobody else trades, so nothing refills DLMM, XYK, Velar, the Jing book or Zest between blocks. On mainnet, arbitrage refills them.
+
+Reproduce: `SLIP_BPS=150 CHUNK_SATS=1000000 SWAPS=3 node simulations/stxer-ccd016-vault-depth.mjs`
