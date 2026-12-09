@@ -92,3 +92,47 @@ To verify, open a link, go to step 16, 20 or 24, and read `unsold` in the result
 The limit only matters with much bigger chunks. **The zeros at 1% are pessimistic:** on the fork nobody else trades, so nothing refills DLMM, XYK, Velar, the Jing book or Zest between blocks. On mainnet, arbitrage refills them.
 
 Reproduce: `SLIP_BPS=150 CHUNK_SATS=1000000 SWAPS=3 node simulations/stxer-ccd016-vault-depth.mjs`
+
+## Addendum: every simulation, in one list (Dec 9, 2026)
+
+All runs are on stxer mainnet forks: unsigned simulated senders, nothing broadcast. The vault, book and CCIP-028 are deployed from repo bytes, and CCIP-028 is executed by the 3 real approvers, which sets par.
+
+**1. Friedger's run (block 979,446).** https://stxer.xyz/simulations/mainnet/7f876d742223c9bcd224ff420bfac91c
+Step 21 sold 0.0012 of 0.01 sBTC (DLMM only); steps 24 and 27 hit `ERR_BELOW_FLOOR`. Pessimistic: nothing refills the pools on a fork.
+
+**2. Same block, router alone, to explain the thin band.**
+- 0.01 sBTC at his price: https://stxer.xyz/simulations/mainnet/b8884bcadca7f8a99aa3357cf117bdd8
+- 0.9 sBTC at his price: https://stxer.xyz/simulations/mainnet/48cccb4790f04c14ba32035322b84c9f
+- 0.9 sBTC at the later, higher price: https://stxer.xyz/simulations/mainnet/a16b84afa39dd1e78c05368c914454d0
+
+At his block, only 122,969 sats fit within 1%, whatever the size offered. With the later Pyth price but the old pools, nothing fits: the pools hadn't caught up yet.
+
+**3. Router one-shot depth, ~30 min later (block 9,683,170), offering 0.9 sBTC.**
+- 1%: https://stxer.xyz/simulations/mainnet/b5ef9b5741fe53c7fc9baff962b74ac4
+- 1.5%: https://stxer.xyz/simulations/mainnet/0e643a6d9d8d244c2a309587ae1f1d68
+- 2%: https://stxer.xyz/simulations/mainnet/939b29739716d82ecfcb23716c36dbc5
+
+Sold 0.017, 0.099 and 0.282 sBTC, mostly through DLMM. Single step (step 0); read `unsold` in the router's print.
+
+**4. Vault depth by slippage limit** (the proposal's `set-slippage-bps` line changed per run; swaps at steps 16, 20, 24). Links are in the addendum above.
+At the real 0.01 sBTC per swap, 1%, 1.5% and 2% all fill in full, so widening changes nothing. With 0.1 sBTC per swap, 1% sells 0.078 and then stops, while 2% sells all three.
+
+**5. End to end: router to the fair book.** https://stxer.xyz/simulations/mainnet/8653b9ec75c2cdea56a308ae135d6e81
+Fund (step 12), 3 router swaps (15, 17, 19), `fuel-fair-book` (21), 3 MIA offers (24, 26, 28), `cross-book` (30). 7,129.6 STX buys and burns 3.57M MIA; the at-par offer fills only partly.
+
+**6. Zest liquidity added before the swaps (a whale adds 60,000 STX at and just below the Pyth price).**
+- 0.01 sBTC per swap: https://stxer.xyz/simulations/mainnet/564e2a24ba98d574664899b7cde9799d
+- 0.1 sBTC per swap: https://stxer.xyz/simulations/mainnet/428145d2c50a7d5220e12483ab737c83
+
+Zest pool 3 is nearly empty today (4 uSTX per bin), which is why it sold 0 earlier. With the added liquidity, Zest takes 99.9% of each 0.01 swap, and the book gets 7,222 STX instead of 7,130 (+1.3%).
+
+**7. Passive phase only: Jing sells everything.** https://stxer.xyz/simulations/mainnet/a3beca2eadaf16238830300443078638
+`jing-place` rests all 0.9 sBTC at mid + 1 bp, and a taker buys it all: 215,117 STX (~239,000 STX/BTC). Eleven real MIA holders offer at 95–100% of par for exactly that amount, and `cross-book` spends 100% and burns 107.7M MIA.
+
+**8. Split: Jing first, then the router.** https://stxer.xyz/simulations/mainnet/cb6c1af3c8175ac30bb283eb18d3f882
+A taker buys 0.885 sBTC on Jing; after the window, `jing-reclaim` brings 0.017 home and the router sells 0.01 of it before hitting the floor (no refill on a fork). All 213,864 STX go to the book, and 11 offers are crossed 100%.
+
+**9. Split, then the DAO recalls the unsold sBTC.** https://stxer.xyz/simulations/mainnet/c494c18ad11f2a3bc1c7f49afb55f05b
+Jing takes 0.5 sBTC, and the router sells 0.011 before the floor. A DAO proposal calling `dao-recall-sbtc` (3 real approvers) returns the unsold 0.39 sBTC to the rewards treasury, leaving the vault at 0. The 122,047 STX of proceeds still cross 100% on the book (61.3M MIA burned).
+
+Scripts: `simulations/stxer-router-depth-by-slippage.mjs`, `stxer-ccd016-vault-depth.mjs`, `stxer-ccd016-e2e-to-book.mjs` (`ZEST_LP_STX`), `stxer-ccd016-e2e-jing.mjs` (`MODE=jing|split`, `RECALL=1`).
