@@ -12,7 +12,7 @@ The vault's `router-swap` calls the router's `smart-swap-sbtc-for-stx`. That fun
 - **The vault never sells in one shot.** It sells at most **0.01 sBTC per swap and one swap per Bitcoin block**. At 1%, each swap fits in today's depth.
 - **One-shot numbers are pessimistic.** Between Bitcoin blocks, on mainnet, arbitrage bots restock DLMM, XYK and Velar, makers rest orders on the Jing book, and Zest's liquidity moves back to the price. A fork with no other traders can't show any of that.
 - **Depth swings with market conditions.** Friedger's earlier run (block 979,446) sold only 0.0012 sBTC at 1%. Two hours later, the same 1% limit sold 0.017 sBTC. When the pools lag Pyth, the band is thin. When they catch up, it's deeper.
-- **Jing at Pyth + spread is still the main exit for 0.9 sBTC.** The router is the steady fallback: up to 0.01 sBTC per block, only within the limit.
+- **Jing at about Pyth + 11 bps (a 1 bp peg plus a net 10 bp maker rebate) is still the main exit for 0.9 sBTC.** The router is the steady fallback: up to 0.01 sBTC per block, only within the limit.
 
 ## Depth by slippage limit (simulated)
 
@@ -55,7 +55,7 @@ Why the two runs differ: at block 979,446 the pools' prices sat further below Py
 ## Recommendations
 
 1. **Keep the 1% limit.** Each 0.01 sBTC swap fits within it today. Widening to 1.5% or 2% would only matter for bigger one-shot sales, which the vault never makes.
-2. **Sell the bulk through Jing at Pyth + spread.** Announce it so takers come. Note that the activation proposal currently sets `set-maker-spread-bps u1` (+1 bp); change it if you're announcing +11 bps.
+2. **Sell the bulk through Jing at about Pyth + 11 bps.** Announce it so takers come. The vault pegs its order at Pyth + 1 bp (`set-maker-spread-bps u1` in the activation proposal). The other ~10 bps are built into the live market (`markets-sbtc-stx-jing-v6-5`): every taker pays the maker a 20 bp rebate (`TAKER_REBATE_BPS u20`, more if the taker's price update is stale), and the market keeps a 10 bp fee (`FEE_BPS u10`). Net for the vault: about +11 bps over Pyth. No change to the proposal is needed.
 3. **A longer Jing window (up to 1,008 blocks, one week) gives the patient leg more time.** Set it in the activation proposal (`set-window-blocks`). 864 blocks (6 days) leaves a day for the router before the next weekly rewards arrive.
 
 ## Addendum: the same test inside the real vault (Dec 9, 2026)
