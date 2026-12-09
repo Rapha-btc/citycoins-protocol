@@ -22,8 +22,9 @@ async function pythMid() {
 }
 
 async function main() {
-  const tip = (await (await fetch(`${NODE}/extended/v1/block?limit=1`)).json()).results[0].height;
-  const { stxPerBtc, mid, hex } = await pythMid();
+  const tip = process.env.SIM_BLOCK ? Number(process.env.SIM_BLOCK) : (await (await fetch(`${NODE}/extended/v1/block?limit=1`)).json()).results[0].height;
+  const live = process.env.MID ? { mid: BigInt(process.env.MID), hex: null } : await pythMid();
+  const { mid, hex } = live; const stxPerBtc = Number(mid) / 1e10 * 1e8 / 1e6;
   console.log(`fork tip ${tip} · Pyth ${stxPerBtc.toFixed(0)} STX/BTC · chunk ${AMOUNT} sats`);
   for (const bps of LIMITS_BPS) {
     const limit = mid * BigInt(10000 - bps) / 10000n;
@@ -33,7 +34,7 @@ async function main() {
       .addContractCall({
         contract_id: ROUTER,
         function_name: 'smart-swap-sbtc-for-stx',
-        function_args: [Cl.uint(AMOUNT), Cl.uint(limit), process.env.NO_JING ? Cl.none() : Cl.some(Cl.bufferFromHex(hex)), Cl.uint(mid), Cl.uint(0)],
+        function_args: [Cl.uint(AMOUNT), Cl.uint(limit), (process.env.NO_JING || !hex) ? Cl.none() : Cl.some(Cl.bufferFromHex(hex)), Cl.uint(mid), Cl.uint(0)],
       })
       .run();
     const res = await getSimulationResult(sid);

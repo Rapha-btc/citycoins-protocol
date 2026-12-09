@@ -116,7 +116,15 @@ export function harness(outDir) {
     if (routerLive) report.sourceHashes[`${ROUTER_V6} (live, code-equal)`] = ROUTER_V6_LIVE.sha256;
     else builder = builder.addContractDeploy({ contract_name: ROUTER_V6, source_code: router.source, clarity_version: ROUTER_V6_CLARITY });
     for (const [name, file] of files) {
-      const source = fs.readFileSync(file, 'utf8');
+      let source = fs.readFileSync(file, 'utf8');
+      // sim-only: PROPOSAL_EDITS='[["set-slippage-bps u100","set-slippage-bps u150"]]' rewrites ccip028 lines
+      if (name === PROPOSAL_NAME && process.env.PROPOSAL_EDITS) {
+        for (const [from, to] of JSON.parse(process.env.PROPOSAL_EDITS)) {
+          check(`proposal edit: ${from} -> ${to}`, source.includes(from), true);
+          source = source.replace(from, to);
+        }
+        report.fixtures.push(`ccip028 edited for this sim: ${process.env.PROPOSAL_EDITS}`);
+      }
       const hash = createHash('sha256').update(source).digest('hex'); report.sourceHashes[file] = hash;
       if (PINS[name] && PINS[name] !== 'skip') check(`pinned ${file}`, hash, PINS[name]);
       if (name === VAULT_NAME) check('vault binds router v6', source.includes(`'${ROUTER_V6_ID})`), true);

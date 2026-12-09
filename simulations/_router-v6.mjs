@@ -13,7 +13,7 @@ import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 
 export const ROUTER_DEP = 'SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22';
-export const ROUTER_V6 = 'swap-router-sbtc-stx-jing-v6';
+export const ROUTER_V6 = process.env.ROUTER_NAME || 'swap-router-sbtc-stx-jing-v6-1';
 export const ROUTER_V6_ID = `${ROUTER_DEP}.${ROUTER_V6}`;
 export const ROUTER_V6_CLARITY = 5;
 const JING = process.env.JING_REPO || resolve(homedir(), 'projects/jing-contracts-v3');
