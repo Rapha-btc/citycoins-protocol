@@ -7,7 +7,7 @@
 
 ## TL;DR
 
-- Within the vault's 1% slippage limit, the on-chain pools can absorb only **about 0.01 sBTC** of the 0.9 sBTC.
+- Within the vault's 1% slippage limit, the on-chain pools can absorb only **about 0.01 sBTC** of the 0.9 sBTC. Of that, **0.0012 sBTC is measured** (step 21, DLMM only). The other ~0.009 sBTC is **calculated** from Velar and XYK live reserves; those venues were not called in this simulation.
 - Widening the limit helps little. Even at 5%, every pool combined absorbs **under 0.1 sBTC**, and the vault gives up as much as 5% on that slice.
 - The pools are about **100x too shallow**. Time fixes this (arbitrage bots refill the pools between blocks); a wider limit does not.
 - The realistic way to sell 0.9 sBTC is **Jing, at Pyth + 11 bps**, filled by people who actively take the order. Keep the 1% router limit as a safety net, not as the main way out.
