@@ -11,6 +11,7 @@
 - Widening the limit helps little. Even at 5%, every pool combined absorbs **under 0.1 sBTC**, and the vault gives up as much as 5% on that slice.
 - The pools are about **100x too shallow**. Time fixes this (arbitrage bots refill the pools between blocks); a wider limit does not.
 - The realistic way to sell 0.9 sBTC is **Jing, at Pyth + 11 bps**, filled by people who actively take the order. Keep the 1% router limit as a safety net, not as the main way out.
+- **The router is paced: at most one swap per Bitcoin block** (`router-cooldown-blocks u1`), **each capped at 0.01 sBTC** (`max-chunk-sats u1000000`). That's at most ~1.4 sBTC a day on paper. In practice each swap sells only what has refilled within 1% since the last block, so the pace depends on arbitrage bots restocking DLMM, XYK and Velar between blocks. In this simulation nobody restocked between blocks, so the second and third swaps sold nothing.
 
 ## What the simulation did
 
