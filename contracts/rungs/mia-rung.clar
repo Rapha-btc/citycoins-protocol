@@ -1,6 +1,6 @@
 (define-constant BOOK 'SP287ZSWRHF9NJEM0RE4SC5E9X6MVQCA8DTTQCC1P.ccd015-redemption-book-mia-stx)
 (define-constant MIA 'SP1H1733V5MZ3SZ9XRW9FKYGEZT0JDGEB8Y634C7R.miamicoin-token-v2)
-(define-constant DISCOUNT_BPS u200)
+(define-constant DISCOUNT_BPS u50)
 (define-constant BPS u10000)
 (define-constant PAR_SCALE (pow u10 u8))
 (define-constant MAX_MIA (* u10000000 (pow u10 u6)))
@@ -9,10 +9,10 @@
 (define-constant ERR_ZERO (err u29000))
 (define-constant ERR_CAP (err u29001))
 (define-constant ERR_NO_SHARES (err u29002))
-(define-constant ERR_EXHAUSTED (err u29003))
+(define-constant ERR_CLOSED (err u29003))
 (define-constant ERR_HAS_OFFER (err u29004))
-(define-constant ERR_PAR_NOT_SET (err u29005))
 
+(define-data-var placed bool false)
 (define-data-var total-shares uint u0)
 (define-data-var acc-per-share uint u0)
 (define-data-var accounted-stx uint u0)
@@ -26,7 +26,9 @@
 )
 
 (define-read-only (get-offer)
-  (contract-call? 'SP287ZSWRHF9NJEM0RE4SC5E9X6MVQCA8DTTQCC1P.ccd015-redemption-book-mia-stx get-offer current-contract)
+  (contract-call? 'SP287ZSWRHF9NJEM0RE4SC5E9X6MVQCA8DTTQCC1P.ccd015-redemption-book-mia-stx
+    get-offer current-contract
+  )
 )
 
 (define-read-only (mia-in-book)
@@ -37,7 +39,9 @@
 )
 
 (define-read-only (mia-held)
-  (unwrap-panic (contract-call? 'SP1H1733V5MZ3SZ9XRW9FKYGEZT0JDGEB8Y634C7R.miamicoin-token-v2 get-balance current-contract))
+  (unwrap-panic (contract-call? 'SP1H1733V5MZ3SZ9XRW9FKYGEZT0JDGEB8Y634C7R.miamicoin-token-v2
+    get-balance current-contract
+  ))
 )
 
 (define-read-only (mia-total)
@@ -45,7 +49,15 @@
 )
 
 (define-read-only (ask-for (amount uint))
-  (/ (* (/ (* amount (contract-call? 'SP287ZSWRHF9NJEM0RE4SC5E9X6MVQCA8DTTQCC1P.ccd015-redemption-book-mia-stx get-par-scaled)) PAR_SCALE)
+  (/
+    (*
+      (/
+        (* amount
+          (contract-call? 'SP287ZSWRHF9NJEM0RE4SC5E9X6MVQCA8DTTQCC1P.ccd015-redemption-book-mia-stx
+            get-par-scaled
+          ))
+        PAR_SCALE
+      )
       (- BPS DISCOUNT_BPS)
     )
     BPS
@@ -54,8 +66,7 @@
 
 (define-read-only (pending-acc)
   (let (
-      (bal (stx-get-balance current-contract))
-      (fresh (- bal (var-get accounted-stx)))
+      (fresh (- (stx-get-balance current-contract) (var-get accounted-stx)))
       (total (var-get total-shares))
     )
     (if (and (> fresh u0) (> total u0))
@@ -89,11 +100,11 @@
 (define-read-only (get-info)
   {
     discount-bps: DISCOUNT_BPS,
+    placed: (var-get placed),
     total-shares: (var-get total-shares),
     mia-held: (mia-held),
     offer: (get-offer),
     stx: (stx-get-balance current-contract),
-    par-scaled: (contract-call? 'SP287ZSWRHF9NJEM0RE4SC5E9X6MVQCA8DTTQCC1P.ccd015-redemption-book-mia-stx get-par-scaled),
   }
 )
 
@@ -132,63 +143,49 @@
 (define-public (place)
   (let ((amount (mia-held)))
     (asserts! (is-none (get-offer)) ERR_HAS_OFFER)
-    (asserts! (> (contract-call? 'SP287ZSWRHF9NJEM0RE4SC5E9X6MVQCA8DTTQCC1P.ccd015-redemption-book-mia-stx get-par-scaled) u0) ERR_PAR_NOT_SET)
     (asserts! (> amount u0) ERR_ZERO)
     (try! (offer-in-book amount))
-    (ok (print {
+    (var-set placed true)
+    (print {
       notification: "rung-place",
       payload: {
         amount: amount,
         ask: (ask-for amount),
       },
-    }))
+    })
+    (ok amount)
   )
 )
 
 (define-public (deposit (amount uint))
   (let (
       (who tx-sender)
-      (total (var-get total-shares))
-      (backing (mia-total))
-      (shares (if (is-eq total u0)
-        amount
-        (/ (* amount total) backing)
-      ))
-      (in-book (mia-in-book))
-    )
-    (asserts! (> amount u0) ERR_ZERO)
-    (asserts! (or (is-eq total u0) (> backing u0)) ERR_EXHAUSTED)
-    (asserts! (> shares u0) ERR_ZERO)
-    (asserts! (<= (+ backing amount) MAX_MIA) ERR_CAP)
-    (sync)
-    (and (is-some (map-get? holders who)) (> (try! (pay-stx who)) u0))
-    (try! (contract-call? MIA transfer amount who current-contract none))
-    (let ((h (default-to {
+      (h (default-to {
         shares: u0,
         debt: u0,
       }
         (map-get? holders who)
-      )))
-      (map-set holders who {
-        shares: (+ (get shares h) shares),
-        debt: (var-get acc-per-share),
-      })
-    )
-    (var-set total-shares (+ total shares))
-    (and
-      (> in-book u0)
-      (try! (as-contract? ((with-ft MIA "miamicoin" amount))
-        (try! (contract-call? BOOK change-offer (some amount) (ask-for (+ in-book amount))))
       ))
     )
-    (ok (print {
+    (asserts! (not (var-get placed)) ERR_CLOSED)
+    (asserts! (> amount u0) ERR_ZERO)
+    (asserts! (<= (+ (var-get total-shares) amount) MAX_MIA) ERR_CAP)
+    (sync)
+    (and (> (get shares h) u0) (> (try! (pay-stx who)) u0))
+    (try! (contract-call? MIA transfer amount who current-contract none))
+    (map-set holders who {
+      shares: (+ (get shares h) amount),
+      debt: (var-get acc-per-share),
+    })
+    (var-set total-shares (+ (var-get total-shares) amount))
+    (print {
       notification: "rung-deposit",
       payload: {
         who: who,
         amount: amount,
-        shares: shares,
       },
-    }))
+    })
+    (ok amount)
   )
 )
 
@@ -209,7 +206,12 @@
     )
     (sync)
     (let ((stx-out (try! (pay-stx who))))
-      (and was-in-book (try! (as-contract? () (try! (contract-call? BOOK cancel-offer)))))
+      (and
+        was-in-book
+        (try! (as-contract? ()
+          (try! (contract-call? BOOK cancel-offer))
+        ))
+      )
       (let (
           (held (mia-held))
           (is-last (is-eq shares total))
@@ -237,20 +239,19 @@
           ))
         )
         (and is-last (var-set accounted-stx u0))
-        (and
-          was-in-book
-          (not is-last)
-          (is-ok (offer-in-book (mia-held)))
-        )
-        (ok (print {
+        (and was-in-book (not is-last) (is-ok (offer-in-book (mia-held))))
+        (print {
           notification: "rung-leave",
           payload: {
             who: who,
-            shares: shares,
             mia: mia-out,
             stx: (+ stx-out stx-dust),
           },
-        }))
+        })
+        (ok {
+          mia: mia-out,
+          stx: (+ stx-out stx-dust),
+        })
       )
     )
   )

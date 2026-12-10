@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import { Cl, cvToString, deserializeCV } from '@stacks/transactions';
 import { SimulationBuilder, getSimulationResult, submitSimulationSteps, callContract } from 'stxer';
+import { DISCOUNTS, rungName, rungSource, codeHash } from '../scripts/gen-mia-rungs.mjs';
 
-const NODE = process.env.STACKS_API_URL || 'http://77.42.3.101/stacks-api';
+const NODE = process.env.STACKS_API_URL || 'https://api.hiro.so';
 const OUT = process.env.SIM_RESULTS_DIR || 'simulations/results/mia-rung';
 const D = 'SP287ZSWRHF9NJEM0RE4SC5E9X6MVQCA8DTTQCC1P';
 const DAO = 'SP8A9HZ3PKST0S42VM9523Z9NV42SZ026V4K39WH';
@@ -14,8 +15,11 @@ const APPROVERS = ['SP7DGES13508FHRWS1FB0J3SZA326FP6QRMB6JDE', 'SP3YYGCGX1B62CYA
 const A = 'SP3HXJJMJQ06GNAZ8XWDN1QM48JEDC6PP6W3YZPZJ', B = 'SP22WH53NS94VR6N145ZX77BK4S0EWFBE41VW3Z6B', C = 'SP1FJ0MY8M18KZF43E85WJN48SDXYS1EC4BCQW02S';
 const FUNDER = process.env.STX_FUNDER || 'SP2XXSW2KPPTY7KJDYS9RQ868D7JH58QSZKK8KXAV';
 const DEPLOYER = 'SP102V8P0F7JX67ARQ77WEA3D3CFB5XW39REDT0AM';
-const RUNG = `${DEPLOYER}.mia-rung`, SEND = `${DEPLOYER}.sim-stx-send`;
-const M = 1000000n;
+const R = Object.fromEntries(DISCOUNTS.map(function r(b) { return [b, `${DEPLOYER}.${rungName(b)}`]; }));
+const DUP = `${DEPLOYER}.mia-rung-0050-b`, FAKE = `${DEPLOYER}.mia-rung-fake`;
+const DISPATCH = `${DEPLOYER}.mia-rung-dispatch`, SEND = `${DEPLOYER}.sim-stx-send`;
+const ALL = [...DISCOUNTS.map(function r(b) { return R[b]; }), DUP];
+const M = 1000000n, PS = 100000000n;
 
 fs.mkdirSync(OUT, { recursive: true });
 const report = { status: 'running', checks: [] };
@@ -31,6 +35,9 @@ function check(label, actual, expected) {
 function ok(v) { return v.startsWith('(ok'); }
 function uint(v) { const m = String(v).match(/u(\d+)/); if (!m) throw new Error(`not uint: ${v}`); return BigInt(m[1]); }
 function field(v, k) { const m = String(v).match(new RegExp(`\\(${k} u(\\d+)`)); return m ? BigInt(m[1]) : null; }
+function p(c) { return Cl.principal(c); }
+function rungs(list) { return Cl.list(list.map(p)); }
+function alloc(pairs) { return Cl.list(pairs.map(function a([r, amt]) { return Cl.tuple({ rung: p(r), amount: Cl.uint(amt) }); })); }
 async function read(contract, code) {
   const r = await submitSimulationSteps(sid, { steps: [{ Eval: [DEPLOYER, '', contract, code] }] });
   const s = r.steps[0].Result ?? r.steps[0];
@@ -41,85 +48,95 @@ async function call(label, sender, contract, fn, args = [], expected = ok) {
   const r = await callContract(sid, { sender, contract, functionName: fn, functionArgs: args, fee: 0 });
   return check(label, r.vmError || (r.pcAborted ? 'pc-aborted' : r.result), expected);
 }
-const mia = async function mia(who) { return uint(await read(MIA, `(get-balance '${who})`)); };
-const stx = async function stx(who) { return uint(await read(BOOK, `(stx-get-balance '${who})`)); };
-const offer = async function offer() { return read(BOOK, `(get-offer '${RUNG})`); };
+async function mia(who) { return uint(await read(MIA, `(get-balance '${who})`)); }
+async function stx(who) { return uint(await read(BOOK, `(stx-get-balance '${who})`)); }
+async function offer(who) { return read(BOOK, `(get-offer '${who})`); }
+function ask(amount, par, bps) { return (amount * par / PS) * (10000n - BigInt(bps)) / 10000n; }
 
 async function main() {
   const tip = (await (await fetch(`${NODE}/extended/v1/block?limit=1`)).json()).results[0];
-  const rung = fs.readFileSync('contracts/rungs/mia-rung.clar', 'utf8');
-  sid = await SimulationBuilder.new({ stacksNodeAPI: NODE }).useBlockHeight(tip.height).withSender(DEPLOYER)
-    .addContractDeploy({ contract_name: 'mia-rung', source_code: rung })
-    .addContractDeploy({ contract_name: 'sim-stx-send', source_code: '(define-public (send (amount uint) (to principal)) (stx-transfer? amount tx-sender to))\n' })
-    .run();
+  let b = SimulationBuilder.new({ stacksNodeAPI: NODE }).useBlockHeight(tip.height).withSender(DEPLOYER);
+  for (const bps of DISCOUNTS) b = b.addContractDeploy({ contract_name: rungName(bps), source_code: rungSource(bps) });
+  b = b.addContractDeploy({ contract_name: 'mia-rung-0050-b', source_code: rungSource(50) });
+  b = b.addContractDeploy({ contract_name: 'mia-rung-fake', source_code: rungSource(50).replace('(define-constant BPS u10000)', '(define-constant BPS u10001)') });
+  b = b.addContractDeploy({ contract_name: 'mia-rung-dispatch', source_code: fs.readFileSync('contracts/rungs/mia-rung-dispatch.clar', 'utf8') });
+  b = b.addContractDeploy({ contract_name: 'sim-stx-send', source_code: '(define-public (send (amount uint) (to principal)) (stx-transfer? amount tx-sender to))\n' });
+  sid = await b.run();
   report.url = `https://stxer.xyz/simulations/mainnet/${sid}`; report.parentHeight = tip.height; console.log(report.url); save();
   const res = await getSimulationResult(sid);
   for (const [i, s] of res.steps.entries()) {
     const t = s.Result?.Transaction?.Ok;
     check(`deploy #${i}`, t && !t.vm_error ? cvToString(deserializeCV(t.result)) : JSON.stringify(s.Result), function d(v) { return v === 'true' || v === '(ok true)'; });
   }
+  check('contract-hash? = sha512/256 of source', await read(DISPATCH, `(contract-hash? '${R[50]})`), `(ok 0x${codeHash(rungSource(50))})`);
+  check('8 rungs are rungs', (await Promise.all(DISCOUNTS.map(function r(x) { return read(DISPATCH, `(is-rung '${R[x]})`); }))).join(), Array(8).fill('true').join());
+  check('duplicate 0.5% rung is a rung', await read(DISPATCH, `(is-rung '${DUP})`), 'true');
+  check('modified rung is not a rung', await read(DISPATCH, `(is-rung '${FAKE})`), 'false');
 
-  check('par before CCIP-028', await read(BOOK, '(get-par-scaled)'), 'u0');
   const a0 = await mia(A), b0 = await mia(B), c0 = await mia(C);
-  await call('A deposits 4M before execution', A, RUNG, 'deposit', [Cl.uint(4000000n * M)]);
-  await call('B deposits 3M before execution', B, RUNG, 'deposit', [Cl.uint(3000000n * M)]);
-  await call('place before par -> u29005', C, RUNG, 'place', [], '(err u29005)');
-  await call('over 10M cap -> u29001', C, RUNG, 'deposit', [Cl.uint(3000001n * M)], '(err u29001)');
-  check('rung holds 7M', await mia(RUNG), 7000000n * M);
+  await call('A dispatches 4M: 2M@0.5% 1M@2% 1M@15%', A, DISPATCH, 'deposit', [Cl.uint(4000000n * M), alloc([[R[50], 2000000n * M], [R[200], 1000000n * M], [R[1500], 1000000n * M]])], '(ok u4000000000000)');
+  await call('B dispatches 3M@0.5%', B, DISPATCH, 'deposit', [Cl.uint(3000000n * M), alloc([[R[50], 3000000n * M]])]);
+  await call('B deposits 1M straight into the duplicate 0.5% rung', B, DUP, 'deposit', [Cl.uint(1000000n * M)]);
+  check('A spent 4M', a0 - (await mia(A)), 4000000n * M);
+  await call('fake rung -> u29104', C, DISPATCH, 'deposit', [Cl.uint(M), alloc([[FAKE, M]])], '(err u29104)');
+  await call('same rung twice -> u29105', C, DISPATCH, 'deposit', [Cl.uint(2n * M), alloc([[R[50], M], [R[50], M]])], '(err u29105)');
+  await call('sum != total -> u29102', C, DISPATCH, 'deposit', [Cl.uint(3n * M), alloc([[R[50], M]])], '(err u29102)');
+  await call('zero allocation -> u29103', C, DISPATCH, 'deposit', [Cl.uint(M), alloc([[R[50], M], [R[100], 0n]])], '(err u29103)');
+  await call('over 10M in one rung -> u29001', C, DISPATCH, 'deposit', [Cl.uint(5000001n * M), alloc([[R[50], 5000001n * M]])], '(err u29001)');
+  await call('place before par places nothing', C, DISPATCH, 'place', [rungs(ALL)], '(ok u0)');
+  await call('C deposits then changes mind', C, R[100], 'deposit', [Cl.uint(M)]);
+  await call('C leaves before close', C, DISPATCH, 'leave', [rungs([R[100]])], '(ok (tuple (mia u1000000) (stx u0)))');
 
   for (const who of APPROVERS) {
-    if ((await read(BASE, `(executed-at '${PROPOSAL})`)).startsWith('(some')) break;
-    const r = await callContract(sid, { sender: who, contract: DIRECT, functionName: 'direct-execute', functionArgs: [Cl.principal(PROPOSAL)], fee: 0 });
-    console.log(`signal ${who}: ${r.vmError || r.result}`);
+    if (uint(await read(DIRECT, `(get-signals '${PROPOSAL})`)) >= 2n) break;
+    if ((await read(DIRECT, `(has-signalled '${PROPOSAL} '${who})`)) === 'true') continue;
+    await call(`signal ${who}`, who, DIRECT, 'direct-execute', [p(PROPOSAL)]);
   }
+  let last;
+  for (const who of APPROVERS) if ((await read(DIRECT, `(has-signalled '${PROPOSAL} '${who})`)) === 'false') { last = who; break; }
+  await call('vote-and-place with a fake rung -> u29104, no vote', last, DISPATCH, 'vote-and-place', [p(PROPOSAL), rungs([R[50], FAKE])], '(err u29104)');
+  check('still not executed', await read(BASE, `(executed-at '${PROPOSAL})`), 'none');
+  await call('last approver: vote-and-place executes and places 4 rungs', last, DISPATCH, 'vote-and-place', [p(PROPOSAL), rungs(ALL)], function v(x) { return x.includes('(placed u4)') && x.includes('(signals u3)'); });
   check('CCIP-028 executed', await read(BASE, `(executed-at '${PROPOSAL})`), function s(v) { return v.startsWith('(some'); });
   const par = uint(await read(BOOK, '(get-par-scaled)'));
-  check('par set', par > 0n, true);
+  const o50 = await offer(R[50]), o200 = await offer(R[200]), o1500 = await offer(R[1500]), od = await offer(DUP);
+  check('0.5% rung offer 5M at 99.5% par', `${field(o50, 'amount')}/${field(o50, 'ustx')}`, `${5000000n * M}/${ask(5000000n * M, par, 50)}`);
+  check('2% rung offer 1M at 98% par', field(o200, 'ustx'), ask(1000000n * M, par, 200));
+  check('15% rung offer 1M at 85% par', field(o1500, 'ustx'), ask(1000000n * M, par, 1500));
+  check('duplicate 0.5% rung placed', field(od, 'amount'), 1000000n * M);
+  check('empty rung not placed', await offer(R[300]), 'none');
+  await call('deposit after close -> u29003', C, R[50], 'deposit', [Cl.uint(M)], '(err u29003)');
+  await call('place again -> u29004', C, R[50], 'place', [], '(err u29004)');
 
-  await call('anyone places the rung', C, RUNG, 'place');
-  await call('place again -> u29004', C, RUNG, 'place', [], '(err u29004)');
-  const o1 = await offer();
-  const ask7 = (7000000n * M * par / 100000000n) * 9800n / 10000n;
-  check('book offer = 7M', field(o1, 'amount'), 7000000n * M);
-  check('ask = 98% of par', field(o1, 'ustx'), ask7);
-
-  const bundleAmt = 1000000n * M, bundleAsk = bundleAmt * par / 100000000n;
-  await call('bundler offers 1M at par', C, BOOK, 'place-offer', [Cl.uint(bundleAmt), Cl.uint(bundleAsk)]);
-  const budget = ask7 / 2n;
-  await call('funder sends half the rung ask to the book', FUNDER, SEND, 'send', [Cl.uint(budget), Cl.principal(BOOK)]);
+  await call('bundler offers 1M at par', C, BOOK, 'place-offer', [Cl.uint(1000000n * M), Cl.uint(1000000n * M * par / PS)]);
+  const ask50 = field(o50, 'ustx'), ask200 = field(o200, 'ustx'), ask1500 = field(o1500, 'ustx');
+  const budget = ask1500 + ask200 + ask50 / 2n;
+  await call('STX lands in the book', FUNDER, SEND, 'send', [Cl.uint(budget), p(BOOK)]);
   const c1 = await mia(C);
   await call('cross-book', C, BOOK, 'cross-book');
-  check('bundler at par not filled', await mia(C), c1);
-  check('bundler offer untouched', field(await read(BOOK, `(get-offer '${C})`), 'amount'), bundleAmt);
-  const left = field(await offer(), 'amount');
-  check('rung partially filled (~half)', left > 3400000n * M && left < 3600000n * M, true);
-  const rstx = await stx(RUNG);
-  check('rung got the budget', rstx, budget);
+  check('bundler at par got nothing', await mia(C), c1);
+  check('15% rung filled', await offer(R[1500]), 'none');
+  check('2% rung filled', await offer(R[200]), 'none');
+  const left50 = field(await offer(R[50]), 'amount');
+  check('0.5% rung half filled', left50 > 2400000n * M && left50 < 2600000n * M, true);
+  check('duplicate 0.5% rung untouched (later in queue)', field(await offer(DUP), 'amount'), 1000000n * M);
 
-  const hA = await read(RUNG, `(get-holder '${A})`);
-  check('A owed 4/7 of STX', field(hA, 'stx-owed'), budget * 4n / 7n);
+  const half = budget - ask1500 - ask200;
   const aS0 = await stx(A);
-  await call('A claims', A, RUNG, 'claim');
-  check('A received 4/7', (await stx(A)) - aS0, function near(d) { return d >= budget * 4n / 7n - 1n && d <= budget * 4n / 7n; });
-
-  await call('C deposits 1M after placement', C, RUNG, 'deposit', [Cl.uint(1000000n * M)]);
-  check('book offer grew by 1M', field(await offer(), 'amount'), left + 1000000n * M);
-
-  const bS0 = await stx(B);
-  await call('B leaves', B, RUNG, 'leave');
-  const bMia = (await mia(B)) - (b0 - 3000000n * M);
-  check('B got ~3/7 of the unfilled MIA', bMia > 1400000n * M && bMia < 1600000n * M, true);
-  check('B got 3/7 of the STX', (await stx(B)) - bS0, function near(d) { return d >= budget * 3n / 7n - 2n && d <= budget * 3n / 7n; });
-  check('rung re-placed after B left', (await offer()).startsWith('(some'), true);
-
-  await call('A leaves', A, RUNG, 'leave');
-  await call('C leaves (last)', C, RUNG, 'leave');
-  check('rung MIA = 0', await mia(RUNG), 0n);
-  check('rung STX = 0', await stx(RUNG), 0n);
-  check('rung offer gone', await offer(), 'none');
-  check('total shares = 0', field(await read(RUNG, '(get-info)'), 'total-shares'), 0n);
-  const burned = 7000000n * M - left;
-  check('A+B+C MIA = start - burned', (await mia(A)) + (await mia(B)) + (await mia(C)), a0 + b0 + c0 - burned - bundleAmt);
+  await call('A claims across 3 rungs', A, DISPATCH, 'claim', [rungs([R[50], R[200], R[1500]])]);
+  check('A STX = 15% + 2% fills + 2/5 of the 0.5% fill', (await stx(A)) - aS0, function n(d) { const e = ask1500 + ask200 + half * 2n / 5n; return d <= e && d >= e - 3n; });
+  const aM0 = await mia(A);
+  await call('A leaves 3 rungs', A, DISPATCH, 'leave', [rungs([R[50], R[200], R[1500]])]);
+  check('A got 2/5 of the unfilled 0.5% MIA', (await mia(A)) - aM0, function n(d) { const e = left50 * 2n / 5n; return d <= e && d >= e - 1n; });
+  check('0.5% rung re-placed for B', field(await offer(R[50]), 'amount'), function n(v) { return v === left50 - left50 * 2n / 5n; });
+  await call('B leaves 0.5% + duplicate', B, DISPATCH, 'leave', [rungs([R[50], DUP])]);
+  for (const r of [R[50], R[200], R[1500], DUP]) {
+    const n = r.split('.')[1];
+    check(`${n} MIA = 0`, await mia(r), 0n);
+    check(`${n} STX = 0`, await stx(r), 0n);
+    check(`${n} offer gone`, await offer(r), 'none');
+  }
+  check('A+B+C MIA = start - burned - bundler escrow', (await mia(A)) + (await mia(B)) + (await mia(C)), a0 + b0 + c0 - (7000000n * M - left50) - 1000000n * M);
   await call('C cancels bundler offer', C, BOOK, 'cancel-offer');
   report.status = 'passed'; save();
   console.log(`PASS ${report.checks.length}/${report.checks.length} ${report.url}`);
