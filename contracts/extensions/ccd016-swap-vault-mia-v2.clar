@@ -1,97 +1,34 @@
 ;; Title: CCD016 - MiamiCoin One-Way Swap Vault v2 (sBTC -> STX), keeperless
-;; Version: 0.3.0 (DRAFT - unaudited, not deployed; market v6 pegged orders)
-;; Summary: Converts the DAO's sBTC rewards to STX at an oracle-bound price with no operator; anyone can drive it. STX can only reach the ccd015 book, sBTC can only return to the treasury.
-;; Description:
-;;   Solution 2's execution layer, second cut. v1 needed a DAO-appointed keeper
-;;   and a signing key: two humans in the loop for every trade. v2 removes
-;;   both. The price never comes from a caller; it comes from the Pyth Lazer
-;;   update the deployed Jing market verifies (the same feed the market
-;;   settles on, fetched from jingswap's backend by whoever calls). With the
-;;   price pinned by the oracle and the direction pinned by the code, there
-;;   is nothing left for a caller to choose except WHEN, and a clock bounds
-;;   that too:
+;; Version: 1.0.0
+;; Summary: Converts the DAO's sBTC rewards to STX at an oracle-bound price;
+;; anyone can drive it. STX can only reach the ccd015 book, sBTC can only
+;; return to the rewards treasury. Full description:
+;; contracts/extensions/README-ccd016-swap-vault-v2.md
 ;;
-;;   1. CLOCK. When fund-from-treasury finds the vault empty (or with no
-;;      clock at all), a batch opens and a
-;;      window of WINDOW burn blocks starts (default 288 = about two days,
-;;      cap one week). sBTC arriving while the window is open joins the
-;;      batch without resetting it; sBTC arriving after it elapsed opens a
-;;      fresh window, and any leftover from the old batch rides along into
-;;      the new patience phase. That is the whole clock: one height, moved
-;;      only by funding, only when no window is open.
-;;   2. PATIENCE PHASE (window open): maker-first on the Jing market. Anyone
-;;      may rest the vault's sBTC on the book as a PEG: an ask that sits
-;;      maker-spread (1 bp) above the settlement mid, whatever the mid is at each
-;;      settlement, with a floor of mid * (1 - LEEWAY) taken at placement.
-;;      Market v6 recomputes the pegged price from its own verified mid
-;;      every settlement, so nobody reprices it: the keeper loop v1 had, and
-;;      the reprice call the first v2 cut had, are gone. The floor is a
-;;      guard, not a price: while the mid is at or above it the ask is at
-;;      the mid plus the spread; below it the ask is switched off for that settlement (no
-;;      fill at all, not a fill at the floor) and comes back by itself when
-;;      the mid returns. LEEWAY = 5% is how far the mid may fall before the
-;;      guard trips; jing-refloor moves the guard to a fresh mid when it
-;;      did. When bids already rest at the mid the market refuses the peg
-;;      (a resting order may not cross): the vault waits for them to clear
-;;      or for the window to elapse. The patience phase never takes: no
-;;      call can sell the vault under the mid while the window is open.
-;;      Why maker-first: the vault fills at the oracle mid, i.e. the CEX
-;;      price with no AMM curve or slippage, and as a resting maker it pays
-;;      the 10 bps book fee while collecting the 20 bps taker rebate when a
-;;      taker crosses it: net +10 bps on top of CEX execution.
-;;   3. LIQUIDATION PHASE (window elapsed): the market did not absorb the
-;;      size. Anyone may reclaim the resting deposit, take against the book
-;;      at the floor (jing-take), or sell through the
-;;      Jing smart router (book, Bitflow DLMM, Bitflow XYK, Velar, split at
-;;      execution) with a floor of mid * (1 - SLIPPAGE) derived from the same
-;;      oracle update; whatever no venue takes inside the floor comes home
-;;      unsold. A caller sizes the chunk; the floor is not theirs to move.
-;;      MEV, open question (code unchanged for now): a sandwich on the AMM
-;;      legs can only push our fill down to the floor, because the limit is
-;;      the oracle's, not the pool's. So the most a bot extracts is
-;;      SLIPPAGE * chunk, and it pays the venue fee twice to do it (Bitflow
-;;      XYK and DLMM 50 bps a side, Velar 30). The invariant that makes a
-;;      sandwich unprofitable at ANY size is SLIPPAGE <= 2 * venue fee:
-;;      at the 1% floor XYK and DLMM sit exactly at break-even, Velar needs
-;;      0.6% (60 bps round trip). The manual entry prices each leg's min
-;;      itself, so its Velar leg gets the 0.6% floor (VELAR_SLIPPAGE_BPS).
-;;      The smart router takes one limit for every venue, so a slice it
-;;      routes to Velar carries the 1% floor; that exposure is bounded by
-;;      the chunk cap to at most 0.4% of 0.01 sBTC per call, a few dollars.
-;;      Last measured, a bot needed ~15k USD of sBTC per chunk to clear its
-;;      costs. A cooldown of N burn blocks between router swaps is the next
-;;      lever if ever needed. The Jing leg is not sandwichable: it
-;;      settles at the oracle mid.
-;;   4. HARD-WIRED EXITS, unchanged from v1: STX leaves only to the ccd015
-;;      book (fuel-fair-book, permissionless); sBTC leaves only back to the
-;;      rewards treasury (dao-recall-sbtc, by proposal).
+;; Price: never from a caller. The Jing market's refresh-mid verifies a
+;; signed Pyth Lazer update; the mid must sit within dia-band-bps of DIA's
+;; STX/BTC rate (0 = off). The DAO-only emergency split prices from DIA, or
+;; the RFQ native band when DIA errors.
 ;;
-;;   What anyone can do, three steps and nothing else: jing-place while the
-;;   window is open (in chunks, until every sat rests), jing-reclaim then
-;;   router-swap once it elapsed (the router picks the split), and
-;;   fuel-fair-book whenever STX sits here. What a proposal controls: the
-;;   window length, the leeway, the slippage floor, the DIA band, the
-;;   recall, and the precise tools: jing-refloor, jing-take and
-;;   router-swap-split. Prices come from Pyth with a DIA sanity check,
-;;   or DIA/native for emergency AMM-only splits. Destinations
-;;   remain fixed.
+;; Clock: funding opens a batch and a window of window-blocks when the vault
+;; is empty, has no clock, holds only dust after an elapsed window, or the
+;; new amount is at least MIN_RESTART_SATS and at least what is held.
 ;;
-;;   Oracle: the Jing market's `refresh-mid (update)` verifies a signed Lazer
-;;   update (max age 80 s, confidence required) and returns the mid in the
-;;   market's price unit (micro-STX per sat, times 1e10). A stale or
-;;   unsigned update reverts inside the market. The separate emergency split
-;;   uses DIA, falling back to the deployed RFQ native band on DIA error.
-;;   The Pyth mid
-;;   must sit within DIA_BAND (10%) of the DIA push oracle's own STX/BTC rate
-;;   (BTC/USD over STX/USD, both fresh within 2h), the same free on-chain
-;;   feed ccd015 prices on. Two independent oracles agreeing within 10% is
-;;   the whole guard; no native miner-commit band here. A proposal can widen
-;;   the band or set it to 0 to trust Pyth alone if DIA dies.
+;; Window open (patience): jing-place rests the whole balance as a pegged
+;; ask at mid + maker-spread-bps, switched off below mid * (1 - leeway). It
+;; never takes, so nothing sells under the mid while the window is open.
 ;;
-;;   Every deployed external principal is a fully qualified mainnet address.
-;;   One reference is relative: the STX destination binds to the ccd015 book
-;;   at this vault's own deployer, so vault and book ship from the same
-;;   address, book first.
+;; Window elapsed (liquidation): jing-reclaim brings the deposit home;
+;; router-swap sells one chunk (max-chunk-sats) per cooldown through the
+;; router at mid * (1 - slippage), the oracle's floor, not a pool's. A
+;; sandwich can push a fill at most to that floor and pays each venue fee
+;; twice, so it breaks even when slippage <= 2 x fee (XYK and DLMM 50 bps a
+;; side; Velar 30, hence VELAR_SLIPPAGE_BPS on split legs). The DAO also has
+;; jing-take, router-swap-split and router-swap-split-dia.
+;;
+;; Exits: STX only to the ccd015 book (fuel-fair-book, anyone); sBTC only to
+;; the rewards treasury (dao-recall-sbtc, sweep). The book binds relatively:
+;; vault and book ship from the same deployer, book first.
 
 ;; TRAITS
 
@@ -151,9 +88,8 @@
 ;; so vault and book must ship from the same address, book first.
 (define-constant STX_FAIR_BOOK .ccd015-redemption-book-mia-stx) ;; in prod change this to the literal
 
-;; The Jing market on Pyth Lazer (markets-sbtc-stx-jing-v6-2: pegged orders):
-;; the maker venue and the price oracle. The smart router splits a taker
-;; order across the book, Bitflow DLMM, Bitflow XYK and Velar at execution.
+;; The Jing market (pegged orders, Pyth Lazer): maker venue and price oracle.
+;; The router splits a sale across the book, Zest, Bitflow DLMM/XYK and Velar.
 (define-constant JING_MARKET 'SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.markets-sbtc-stx-jing-v6-5)
 (define-constant JING_ROUTER 'SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.swap-router-sbtc-stx-jing-v6-1)
 (define-constant WSTX_TOKEN 'SM1793C4R5PZ4NS4VQ4WMP7SKKYVH8JZEWSZ9HCCR.token-stx-v-1-2)
@@ -178,26 +114,19 @@
 ;; Emergency DIA tolerance: 10% by default, bounded at 50%.
 (define-data-var no-pyth-slippage-bps uint u1000)
 
-;; Pyth Lazer charges its update fee in STX from tx-sender, which is this
-;; vault inside as-contract?. uSTX allowed per Lazer-verifying call; u0 while
-;; the oracle fee is u0. Every entry that takes an update reads its mid
-;; through vault-mid (market refresh-mid, one verify, in its own as-contract?
-;; scope), so the vault pays, never the caller. jing-take, router-swap and
-;; router-swap-split verify again in the market's swap (2 fees); jing-place
-;; and jing-refloor verify once. Each scope's allowance needs only 1 fee, but
-;; both are paid from the vault's own STX: set it to at least 2 x the oracle
-;; fee. Paid from the vault's own STX
-;; balance. Bounded at 10 STX (a fee up to 5 STX per verify).
+;; uSTX the vault may pay per Lazer-verifying scope (the oracle charges
+;; tx-sender, the vault inside as-contract?, never the caller); u0 while the
+;; fee is u0. jing-take and the router sales verify twice (vault-mid, then
+;; the market), jing-place and jing-refloor once: set at least 2 x the fee.
+;; Capped at 10 STX.
 (define-constant MAX_PYTH_FEE_BUDGET u10000000)
 (define-data-var pyth-fee-budget uint u0)
 
 ;; upper bound on the maker spread over mid for the resting sBTC ask
 (define-constant MAX_MAKER_SPREAD_BPS u50)
 
-;; spread over mid for the pegged sBTC ask (jing-place, jing-refloor). A
-;; spread-0 ask sits at exactly mid, so the market refunds it as crossing
-;; while a spread-0 pegged bid rests, and the batch never rests. 1 bp
-;; keeps the ask strictly above every spread-0 bid.
+;; spread over mid for the pegged ask; 1 bp keeps it above every spread-0 bid
+;; (a spread-0 ask would cross one and be refunded)
 (define-data-var maker-spread-bps uint u1)
 
 ;; burn blocks the patience phase lasts, from the batch's first funding
@@ -211,21 +140,14 @@
 (define-data-var max-chunk-sats uint u1000000)
 ;; Pyth mid must sit within this of the DIA rate; 0 = DIA check off
 (define-data-var dia-band-bps uint u1000)
-;; burn blocks between two router sales (router-swap and router-swap-split
-;; share the clock). One chunk per Bitcoin block: a bot cannot chain chunks
-;; in one block to walk DLMM and XYK down to the floor and route the rest to
-;; Velar, where a sandwich clears its fees (60 bps round trip under the 1%
-;; floor); between blocks the pools re-arb to the mid. 0 = off.
+;; burn blocks between two router sales (shared by router-swap and the
+;; splits): no chaining chunks in one block to walk the pools down to the
+;; floor; between blocks they re-arb to the mid. 0 = off.
 (define-data-var router-cooldown-blocks uint u1)
 (define-data-var last-router-swap uint u0)
 ;; burn height the current batch opened at; none while the vault is empty.
-;; Set only when funding finds the vault empty (or no clock at all);
-;; cleared by the exit that empties the vault, or by close-batch. Never
-;; moved while a batch is on the clock, open or elapsed: an elapsed batch's
-;; leftovers stay in liquidation, and sats landing next to them join it
-;; (bounty finding: a free start-clock / 1-sat funding re-armed the window
-;; forever; start-clock is gone, a plain transfer waits for the next
-;; funding).
+;; Set only by fund-from-treasury (see restarts-window), cleared by the exit
+;; that empties the vault or by close-batch. A plain transfer never moves it.
 (define-data-var batch-start (optional uint) none)
 
 ;; PUBLIC FUNCTIONS
@@ -368,34 +290,21 @@
 
 ;; --- funding (the pipe from the rewards treasury) ---------------------------
 
-;; Pull the rewards treasury's entire sBTC balance into the vault and open a
-;; batch if the vault was empty (or had no clock). Permissionless and argumentless: a caller
-;; controls neither amount nor destination. Requires this contract to be an
-;; enabled extension (the treasury gates withdraw-ft on is-dao-or-extension)
-;; and sBTC on the treasury's allowlist - both set by the enabling proposal.
+;; Pull the rewards treasury's whole sBTC balance in; anyone, no arguments.
+;; Needs the vault enabled as an extension and sBTC allowed by the treasury
+;; (both set by the activation proposal).
 (define-public (fund-from-treasury)
   (let (
       (amount (unwrap! (contract-call? SBTC_TOKEN get-balance REWARDS_TREASURY)
         ERR_NO_BUDGET
       ))
-      ;; read BEFORE the pull: a batch opens when the vault was empty, when
-      ;; nothing is on the clock at all (sats that landed by plain transfer
-      ;; have no window of their own; they join this batch), or when the old
-      ;; window elapsed and what is left (wallet + market) is unsellable dust
-      ;; (at most ROUTER_SLACK_SATS, under router-swap's u16047 limit). A
-      ;; larger leftover keeps the elapsed window, so a 1-sat fund cannot
-      ;; re-arm the clock and block the exits forever.
-      ;; The window (open or elapsed) restarts when the new amount is at least
-      ;; what is held (wallet + market) and at least MIN_RESTART_SATS: a real
-      ;; batch never joins a window that a dust seed, or a sold-out batch's
-      ;; leftover, opened earlier, and dust cannot prolong it (bounty mw4761 H2)
+      ;; read before the pull: a 1-sat fund cannot re-arm an elapsed window
+      ;; holding real leftovers, and a real batch never joins a window a dust
+      ;; seed opened (bounty mw4761 H2)
       (can-open-window (or
         (is-empty)
         (is-none (var-get batch-start))
-        (and (window-elapsed) (<= (+ (sbtc-balance) (market-total)) ROUTER_SLACK_SATS))
-        (and (>= amount MIN_RESTART_SATS)
-          (>= amount (+ (sbtc-balance) (market-total)))
-        )
+        (restarts-window amount)
       ))
     )
     (asserts! (> amount u0) ERR_NO_BUDGET)
@@ -429,6 +338,26 @@
             current-contract
           ))
       ))
+  )
+)
+
+;; fund-from-treasury's last two cases, reading wallet + market once and only
+;; when one of them can apply: an elapsed window holding only dust, or a new
+;; amount of at least MIN_RESTART_SATS and at least what is held
+(define-private (restarts-window (amount uint))
+  (let (
+      (elapsed (window-elapsed))
+      (big (>= amount MIN_RESTART_SATS))
+    )
+    (and
+      (or elapsed big)
+      (let ((held (+ (sbtc-balance) (market-total))))
+        (or
+          (and elapsed (<= held ROUTER_SLACK_SATS))
+          (and big (>= amount held))
+        )
+      )
+    )
   )
 )
 
@@ -484,32 +413,22 @@
 
 ;; --- patience phase: Jing maker-first (window open) -------------------------
 
-;; Rest the vault's whole sBTC balance on the Jing book as a peg: mid + spread every
-;; settlement, off while the mid is under the floor mid * (1 - leeway) taken
-;; now. The market rests it at once when the STX side is empty, otherwise it
-;; escrows the sats until someone settles them with a price update published
-;; after the deposit; a settle that finds the peg crossing refunds them here
-;; instead of resting them. Merges into an existing resting or parked position
-;; (the market folds a parked amount back in) and refreshes the floor.
-;;
-;; Nothing here settles that escrow: the market's settle-token-x-deposit takes
-;; the depositor as an argument, so a keeper - or anyone at all - settles this
-;; vault with a fresh update, and the sats stay escrowed until someone does.
-;; A reclaim does not need that settle: the market's cancel returns pending
-;; escrow too. A second jing-place before the settle is refused by the market
-;; (one pending deposit per maker).
+;; Rest the whole sBTC balance on the Jing book as a peg (mid + spread), off
+;; while the mid is under mid * (1 - leeway) taken now. With bids resting the
+;; market escrows it until anyone settles it with a later update (a crossing
+;; peg is refunded); jing-reclaim returns escrow too. Merges into a resting or
+;; parked position and refreshes the floor.
 (define-public (jing-place (update (buff 8192)))
   (let (
-      (floor (ask-of (try! (vault-mid update))))
+      (floor (ask-of (try! (vault-mid update (var-get pyth-fee-budget)))))
       ;; the whole balance, always: a caller chooses nothing but WHEN
       (amount (sbtc-balance))
     )
     (asserts! (window-open) ERR_WINDOW_CLOSED)
-    (try! (check-amount amount))
+    (try! (check-amount amount amount))
     (try! (as-contract? ((with-ft SBTC_TOKEN ASSET_SBTC amount))
       (try! (contract-call? JING_MARKET deposit-token-x amount floor
-        (some (var-get maker-spread-bps))
-        SBTC_TOKEN ASSET_SBTC
+        (some (var-get maker-spread-bps)) SBTC_TOKEN ASSET_SBTC
       ))
     ))
     (ok (print {
@@ -522,18 +441,12 @@
   )
 )
 
-;; DAO only. Move the guard of the resting peg to a fresh oracle mid: mid *
-;; (1 - leeway) while the window is open, mid * (1 - slippage) once it
-;; elapsed. The price itself never needs moving (the peg follows the mid);
-;; this is only for a mid that fell under the floor and switched the ask off,
-;; a proposal-worthy event, not a community chore. The floor applies at once
-;; when the STX side is empty, otherwise it waits for settle-token-x-limit,
-;; which drops it if it crosses at that print. Works on a live or a parked
-;; position, not on an escrowed one (a pending deposit carries its own floor
-;; and is refloored by replacing it); nothing moves but the floor.
+;; DAO only. Move the peg's floor to a fresh mid: mid * (1 - leeway) while
+;; the window is open, mid * (1 - slippage) after. For a mid that fell under
+;; the floor; the peg itself follows the mid. Live or parked positions only.
 (define-public (jing-refloor (update (buff 8192)))
   (let (
-      (floor (phase-limit (try! (vault-mid update))))
+      (floor (phase-limit (try! (vault-mid update (var-get pyth-fee-budget)))))
       (cycle (contract-call? JING_MARKET get-current-cycle))
       (resting (+ (contract-call? JING_MARKET get-token-x-deposit cycle current-contract)
         (contract-call? JING_MARKET get-token-x-parked current-contract)
@@ -556,26 +469,23 @@
   )
 )
 
-;; DAO only (no chunk cap: the book settles at the oracle mid, so one call may
-;; clear a whole batch). Take against the Jing book, fill-or-kill, at the
-;; liquidation floor mid * (1 - slippage). Liquidation phase only: the patience phase is passive,
-;; the vault rests at the mid and takes nothing, so nobody can sell it under
-;; the mid before the window elapsed. The market's `swap` refuses a caller
-;; with a resting position (u1018): reclaim first.
+;; DAO only, window elapsed. Take against the Jing book, fill-or-kill, at
+;; mid * (1 - slippage); no chunk cap (the book settles at the oracle mid).
+;; The market refuses a taker with a resting position (u1018): reclaim first.
 (define-public (jing-take
     (requested uint)
     (update (buff 8192))
   )
   (let (
-      (amount (sweep-amount requested))
-      (limit (floor-of (try! (vault-mid update))))
+      (balance (sbtc-balance))
+      (amount (sweep-amount requested balance))
+      (budget (var-get pyth-fee-budget))
+      (limit (floor-of (try! (vault-mid update budget))))
     )
     (try! (is-dao-or-extension))
     (asserts! (window-elapsed) ERR_WINDOW_OPEN)
-    (try! (check-amount amount))
-    (let ((result (try! (as-contract? ((with-ft SBTC_TOKEN ASSET_SBTC amount)
-          (with-stx (var-get pyth-fee-budget))
-        )
+    (try! (check-amount amount balance))
+    (let ((result (try! (as-contract? ((with-ft SBTC_TOKEN ASSET_SBTC amount) (with-stx budget))
         (try! (contract-call? JING_MARKET swap amount limit update SBTC_TOKEN
           ASSET_SBTC WSTX_TOKEN ASSET_WSTX true
         ))
@@ -595,11 +505,9 @@
 
 ;; --- liquidation phase: reclaim + any venue at the floor (window elapsed) ----
 
-;; Reclaim the sBTC on the Jing market (pending, resting and parked) back into
-;; the vault. Anyone, once the window elapsed; the DAO any time via
-;; dao-reclaim. Funds can only return here, so no other check is needed. The
-;; update argument is kept for callers but no longer used: cancel needs no
-;; oracle and no settle.
+;; Bring the sBTC on the market (pending, resting, parked) home. Anyone once
+;; the window elapsed; the DAO any time via dao-reclaim. `update` is unused
+;; (cancel needs no oracle) and kept for callers.
 (define-public (jing-reclaim (update (optional (buff 8192))))
   (begin
     (asserts! (window-elapsed) ERR_WINDOW_OPEN)
@@ -607,32 +515,35 @@
   )
 )
 
-;; Sell `amount` sats through the smart router at the floor: the router sizes
-;; each venue (book at the verified mid, DLMM bin walk, XYK, Velar) so every
-;; leg clears inside `limit`, and returns what nothing could take inside it
-;; as `unsold`. The allowance is `amount` plus the market's minimum deposit:
-;; as-contract? counts gross transfers and the router re-sells refunded dust.
+;; Sell one chunk through the smart router at the floor; every venue leg
+;; clears inside `limit` and what none takes comes back as `unsold`.
 (define-public (router-swap (update (buff 8192)))
   (let (
       ;; permissionless: always the whole balance or one full chunk, never a
       ;; caller-chosen sliver that burns the shared cooldown
-      (amount (chunk-amount))
-      (mid (try! (vault-mid update)))
+      (balance (sbtc-balance))
+      (amount (chunk-amount balance))
+      (budget (var-get pyth-fee-budget))
+      (mid (try! (vault-mid update budget)))
       (limit (floor-of mid))
       (mins (contract-call? JING_MARKET get-min-deposits))
     )
     (asserts! (window-elapsed) ERR_WINDOW_OPEN)
-    (asserts! (<= (contract-call? JING_MARKET get-taker-rebate-bps-for update)
-      JING_BASE_REBATE_BPS
-    ) ERR_STALE_UPDATE)
-    (try! (check-amount amount))
+    (asserts!
+      (<= (contract-call? JING_MARKET get-taker-rebate-bps-for update)
+        JING_BASE_REBATE_BPS
+      )
+      ERR_STALE_UPDATE
+    )
+    (try! (check-amount amount balance))
     (try! (cooldown-tick))
     (let ((result (try! (as-contract?
         ;; the market refunds the unfilled rest (under min-x), the rebate on it (at
         ;; most 0.7% of min-x) and rebate rounding dust (at most 51 sats), and the
         ;; router re-sells them: 2 x min-x covers it while min-x >= 52 (it is 1000)
-        ((with-ft SBTC_TOKEN ASSET_SBTC (+ amount (* u2 (get min-token-x mins))))
-          (with-stx (var-get pyth-fee-budget))
+        (
+          (with-ft SBTC_TOKEN ASSET_SBTC (+ amount (* u2 (get min-token-x mins))))
+          (with-stx budget)
         )
         (try! (contract-call? JING_ROUTER smart-swap-sbtc-for-stx amount limit
           (some update) mid u0
@@ -662,11 +573,9 @@
   )
 )
 
-;; Zest leg of a split sale (router v6-1). Selling sBTC is Zest's x -> y (pool
-;; u3: x = sBTC), so the caller passes the ticks walking up from the market. The
-;; route price (Zest's max-price) is Zest's PRICE-SATURATION (no cap): the leg's floor is `amm-mins.zest`,
-;; floor-out of the same oracle limit as dlmm and xyk, and the router scales
-;; it to what Zest filled. zest u0 with an empty list skips the leg.
+;; Zest leg of a split (pool u3, x = sBTC): the caller passes the ticks; the
+;; route price is Zest's no-cap saturation, the floor is amm-mins.zest
+;; (scaled by the router to the fill). zest u0 with no ticks skips the leg.
 (define-private (zest-route (ticks (list 32 int)))
   {
     ticks: ticks,
@@ -674,14 +583,10 @@
   }
 )
 
-;; DAO only. Same liquidation sale through the router's manual entry: the caller picks
-;; the jing / zest / dlmm / xyk / velar split (jing u0 while a position is still
-;; resting on the book, the market refuses a taker with resting size). Every
-;; leg's min comes from the oracle: mid minus SLIPPAGE for jing, dlmm, xyk
-;; and mid minus VELAR_SLIPPAGE_BPS for velar, twice each venue's fee, so a
-;; sandwich breaks even on every leg (see header). A bad split only reverts;
-;; it cannot fill below its floor. Same chunk cap as router-swap. The
-;; allowance adds the market minimum for the book leg's refunded dust.
+;; DAO only. The same sale with a caller-chosen split (jing u0 while a
+;; position rests). Each leg's min comes from the oracle (VELAR_SLIPPAGE_BPS
+;; for velar), so a bad split reverts instead of filling under its floor.
+;; Same chunk cap and cooldown as router-swap.
 (define-public (router-swap-split
     (amount uint)
     (jing uint)
@@ -693,73 +598,78 @@
     (update (buff 8192))
     (fallback (optional uint))
   )
-  (let (
-      (mid (try! (vault-mid update)))
-      (limit (floor-of mid))
-      (velar-limit (/ (* mid (- BPS_PRECISION VELAR_SLIPPAGE_BPS)) BPS_PRECISION))
-      (mins {
-        zest: (floor-out zest limit),
-        dlmm: (floor-out dlmm limit),
-        xyk: (floor-out xyk limit),
-        velar: (floor-out velar velar-limit),
-      })
-      (market-mins (contract-call? JING_MARKET get-min-deposits))
-    )
+  ;; the guards come first, so no leg exceeds the chunk cap when the minimums
+  ;; multiply it by the price (Rendezvous). Legs summing past the largest uint
+  ;; abort the call.
+  (begin
     (try! (is-dao-or-extension))
     (asserts! (is-eq amount (+ jing zest dlmm xyk velar)) ERR_SPLIT_MISMATCH)
     (asserts! (window-elapsed) ERR_WINDOW_OPEN)
     (asserts! (<= amount (var-get max-chunk-sats)) ERR_CHUNK_TOO_BIG)
-    (try! (check-amount amount))
+    (try! (check-amount amount (sbtc-balance)))
     (try! (cooldown-tick))
-    (let ((result (try! (as-contract?
-        ;; with a fallback the router re-sells the market's refund (unfilled
-        ;; rest < min-x, plus at most 0.7% of min-x and 51 sats of rebate),
-        ;; pulled from the vault again: 2 x min-x covers it (bounty mwofjt42 #27)
-        ((with-ft SBTC_TOKEN ASSET_SBTC
-          (+ amount (* u2 (get min-token-x market-mins))))
-          (with-stx (var-get pyth-fee-budget))
-        )
-        (try! (contract-call? JING_ROUTER swap-sbtc-for-stx amount jing limit
-          (some update) fallback {
-          zest: zest,
-          dlmm: dlmm,
-          xyk: xyk,
-          velar: velar,
-        }
-          mins
-          (+ (floor-out (+ dlmm xyk) limit) (floor-out velar velar-limit))
-          (zest-route zest-ticks)
-        ))
-      ))))
-      ;; the Jing and Zest legs may fill in part: the rest re-sells on `fallback`
-      ;; or, with none, stays unsold; the floor is checked on what sold
-      ;; (bounty mwofjt42). A split that sold nothing fails, so it doesn't use
-      ;; up the router cooldown (bounty mwofjt42 #32, Rare Jett F-2).
-      (asserts! (> (- amount (get unsold result)) u0) ERR_NOTHING_SOLD)
-      (asserts!
-        (>= (get out result)
-          (+ (floor-out (- (+ jing zest dlmm xyk) (get unsold result)) limit)
-            (floor-out velar velar-limit)
-          ))
-        ERR_BELOW_FLOOR
+    (let (
+        (budget (var-get pyth-fee-budget))
+        (mid (try! (vault-mid update budget)))
+        (limit (floor-of mid))
+        (velar-limit (/ (* mid (- BPS_PRECISION VELAR_SLIPPAGE_BPS)) BPS_PRECISION))
+        (mins {
+          zest: (floor-out zest limit),
+          dlmm: (floor-out dlmm limit),
+          xyk: (floor-out xyk limit),
+          velar: (floor-out velar velar-limit),
+        })
+        (market-mins (contract-call? JING_MARKET get-min-deposits))
       )
-      (close-if-empty)
-      (ok (print {
-        notification: "router-swap-split",
-        payload: {
-          amount: amount,
-          jing: jing,
-          zest: zest,
-          dlmm: dlmm,
-          xyk: xyk,
-          velar: velar,
-          limit-price: limit,
-          velar-limit: velar-limit,
-          mid: mid,
-          out: (get out result),
-          unsold: (get unsold result),
-        },
-      }))
+      (let ((result (try! (as-contract?
+          ;; with a fallback the router re-sells the market's refund (unfilled
+          ;; rest < min-x, plus at most 0.7% of min-x and 51 sats of rebate),
+          ;; pulled from the vault again: 2 x min-x covers it (bounty mwofjt42 #27)
+          ((with-ft SBTC_TOKEN ASSET_SBTC
+            (+ amount (* u2 (get min-token-x market-mins)))
+          ) (with-stx budget))
+          (try! (contract-call? JING_ROUTER swap-sbtc-for-stx amount jing limit
+            (some update) fallback {
+            zest: zest,
+            dlmm: dlmm,
+            xyk: xyk,
+            velar: velar,
+          }
+            mins
+            (+ (floor-out (+ dlmm xyk) limit) (floor-out velar velar-limit))
+            (zest-route zest-ticks)
+          ))
+        ))))
+        ;; the Jing and Zest legs may fill in part: the rest re-sells on `fallback`
+        ;; or, with none, stays unsold; the floor is checked on what sold
+        ;; (bounty mwofjt42). A split that sold nothing fails, so it doesn't use
+        ;; up the router cooldown (bounty mwofjt42 #32, Rare Jett F-2).
+        (asserts! (> (- amount (get unsold result)) u0) ERR_NOTHING_SOLD)
+        (asserts!
+          (>= (get out result)
+            (+ (floor-out (- (+ jing zest dlmm xyk) (get unsold result)) limit)
+              (floor-out velar velar-limit)
+            ))
+          ERR_BELOW_FLOOR
+        )
+        (close-if-empty)
+        (ok (print {
+          notification: "router-swap-split",
+          payload: {
+            amount: amount,
+            jing: jing,
+            zest: zest,
+            dlmm: dlmm,
+            xyk: xyk,
+            velar: velar,
+            limit-price: limit,
+            velar-limit: velar-limit,
+            mid: mid,
+            out: (get out result),
+            unsold: (get unsold result),
+          },
+        }))
+      )
     )
   )
 )
@@ -779,7 +689,7 @@
     (asserts! (is-eq amount (+ zest dlmm xyk velar)) ERR_SPLIT_MISMATCH)
     (asserts! (window-elapsed) ERR_WINDOW_OPEN)
     (asserts! (<= amount (var-get max-chunk-sats)) ERR_CHUNK_TOO_BIG)
-    (try! (check-amount amount))
+    (try! (check-amount amount (sbtc-balance)))
     (try! (cooldown-tick))
     (let ((price (try! (get-no-pyth-price))))
       (let (
@@ -903,30 +813,33 @@
 
 ;; Nothing to sell and nothing resting: the next funding opens a new batch.
 (define-read-only (is-empty)
-  (let ((cycle (contract-call?
-      'SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.markets-sbtc-stx-jing-v6-5
-      get-current-cycle
-    )))
-    (and
-      (<= (sbtc-balance) ROUTER_SLACK_SATS)
-      (is-eq
-        (contract-call?
-          'SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.markets-sbtc-stx-jing-v6-5
-          get-token-x-deposit cycle current-contract
-        )
-        u0
-      )
-      (is-eq
-        (contract-call?
-          'SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.markets-sbtc-stx-jing-v6-5
-          get-token-x-parked current-contract
-        )
-        u0
-      )
-      (is-none (contract-call?
+  ;; the wallet first: with sBTC left, no market call is needed
+  (and
+    (<= (sbtc-balance) ROUTER_SLACK_SATS)
+    (let ((cycle (contract-call?
         'SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.markets-sbtc-stx-jing-v6-5
-        get-token-x-pending-deposit current-contract
-      ))
+        get-current-cycle
+      )))
+      (and
+        (is-eq
+          (contract-call?
+            'SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.markets-sbtc-stx-jing-v6-5
+            get-token-x-deposit cycle current-contract
+          )
+          u0
+        )
+        (is-eq
+          (contract-call?
+            'SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.markets-sbtc-stx-jing-v6-5
+            get-token-x-parked current-contract
+          )
+          u0
+        )
+        (is-none (contract-call?
+          'SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.markets-sbtc-stx-jing-v6-5
+          get-token-x-pending-deposit current-contract
+        ))
+      )
     )
   )
 )
@@ -1014,36 +927,23 @@
 
 ;; PRIVATE FUNCTIONS
 
-;; The amount a single-venue swap actually sells.
-;;
-;; A keeper sizes the final chunk from the balance it read a block earlier, so a
-;; sat donated in between leaves a remainder that keeps the batch open and forces
-;; a retry at the griefer's chosen pace. Once the whole balance fits in one chunk
-;; there is no reason to sell less than all of it, so sweep: the donation goes out
-;; with the funds and `close-if-empty` lands on zero in the same transaction.
-;;
-;; Above the cap the requested chunk is honoured unchanged - that is a mid-run
-;; slice, and sweeping it would breach `max-chunk-sats`.
-;;
-;; Split swaps are deliberately excluded: their amount must equal the sum of the
-;; per-venue legs, and there is no way to say which venue the extra dust belongs
-;; to.
-(define-private (sweep-amount (amount uint))
-  (let ((balance (sbtc-balance)))
-    (if (<= balance (var-get max-chunk-sats))
-      balance
-      amount
-    )
+;; What jing-take sells: the whole balance once it fits in one chunk (a
+;; donated sat cannot leave a remainder that holds the batch open), else
+;; the requested amount.
+(define-private (sweep-amount
+    (amount uint)
+    (balance uint)
+  )
+  (if (<= balance (var-get max-chunk-sats))
+    balance
+    amount
   )
 )
 
 ;; what a permissionless router-swap sells: the whole balance, or one full
 ;; chunk when the balance is bigger
-(define-private (chunk-amount)
-  (let (
-      (balance (sbtc-balance))
-      (chunk (var-get max-chunk-sats))
-    )
+(define-private (chunk-amount (balance uint))
+  (let ((chunk (var-get max-chunk-sats)))
     (if (<= balance chunk)
       balance
       chunk
@@ -1065,7 +965,9 @@
     (and
       (> sbtc u0)
       (try! (as-contract? ((with-ft SBTC_TOKEN ASSET_SBTC sbtc))
-        (try! (contract-call? SBTC_TOKEN transfer sbtc current-contract REWARDS_TREASURY none))
+        (try! (contract-call? SBTC_TOKEN transfer sbtc current-contract
+          REWARDS_TREASURY none
+        ))
       ))
     )
     (and
@@ -1101,13 +1003,8 @@
   (and (is-empty) (var-set batch-start none))
 )
 
-;; The mid the market would settle at right now, from a signed Lazer update
-;; the market itself verifies (staleness + confidence), then sanity-checked
-;; against DIA: |mid - dia| <= dia * band. Public call, not read-only,
-;; because the Lazer verification writes.
-;; refresh-mid verifies the update and the oracle charges its fee to
-;; tx-sender: entries call this only through vault-mid, so the vault pays,
-;; never the caller (bounty mv7dfb, Super Orb)
+;; The market's verified Lazer mid, within the DIA band. Called only through
+;; vault-mid, so the vault pays the verify fee (bounty mv7dfb, Super Orb).
 (define-private (current-mid (update (buff 8192)))
   (let (
       (mid (try! (contract-call? JING_MARKET refresh-mid update)))
@@ -1129,15 +1026,13 @@
   )
 )
 
-;; The mid every entry that takes an update reads: current-mid in its own
-;; as-contract? scope with the pyth-fee-budget allowance, so tx-sender is the
-;; vault and the vault pays the Lazer verify fee. A fee above the budget fails
-;; the allowance check (err u0, the with-stx index); current-mid errors pass
-;; through unchanged.
-(define-private (vault-mid (update (buff 8192)))
-  (as-contract? ((with-stx (var-get pyth-fee-budget)))
-    (try! (current-mid update))
+;; current-mid as the vault, allowed `budget` uSTX of verify fee (more fails
+;; with err u0, the with-stx index).
+(define-private (vault-mid
+    (update (buff 8192))
+    (budget uint)
   )
+  (as-contract? ((with-stx budget)) (try! (current-mid update)))
 )
 
 (define-private (ask-of (mid uint))
@@ -1176,10 +1071,13 @@
   )
 )
 
-(define-private (check-amount (amount uint))
+(define-private (check-amount
+    (amount uint)
+    (balance uint)
+  )
   (begin
     (asserts! (> amount u0) ERR_NO_FUNDS)
-    (asserts! (<= amount (sbtc-balance)) ERR_NO_FUNDS)
+    (asserts! (<= amount balance) ERR_NO_FUNDS)
     (ok true)
   )
 )
