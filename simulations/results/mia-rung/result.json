@@ -73,7 +73,7 @@
     },
     {
       "label": "contract-hash? = sha512/256 of source",
-      "actual": "(ok 0xf51c74c7969e4a3377a5101add48098791c0376496a6b533f3098fcb84640ff2)",
+      "actual": "(ok 0xae5a80f3e579974b30e887888a5d86cffd89758290b71856ab9ced2f423a83dd)",
       "pass": true
     },
     {
@@ -82,7 +82,7 @@
       "pass": true
     },
     {
-      "label": "duplicate 1% rung is a rung",
+      "label": "duplicate 2.5% rung is a rung",
       "actual": "true",
       "pass": true
     },
@@ -92,17 +92,17 @@
       "pass": true
     },
     {
-      "label": "A dispatches 4M: 2M@1% 1M@3% 1M@15%",
+      "label": "A dispatches 4M: 2M@2.5% 1M@5% 1M@15%",
       "actual": "(ok u4000000000000)",
       "pass": true
     },
     {
-      "label": "B dispatches 3M@1%",
+      "label": "B dispatches 3M@2.5%",
       "actual": "(ok u3000000000000)",
       "pass": true
     },
     {
-      "label": "B deposits 1M straight into the duplicate 1% rung",
+      "label": "B deposits 1M straight into the duplicate 2.5% rung",
       "actual": "(ok u1000000000000)",
       "pass": true
     },
@@ -177,13 +177,13 @@
       "pass": true
     },
     {
-      "label": "1% rung offer 5M at 99% par",
-      "actual": "5000000000000/10110325500",
+      "label": "2.5% rung offer 5M at 97.5% par",
+      "actual": "5000000000000/9957138750",
       "pass": true
     },
     {
-      "label": "3% rung offer 1M at 97% par",
-      "actual": "1981215300",
+      "label": "5% rung offer 1M at 95% par",
+      "actual": "1940365500",
       "pass": true
     },
     {
@@ -192,7 +192,7 @@
       "pass": true
     },
     {
-      "label": "duplicate 1% rung placed",
+      "label": "duplicate 2.5% rung placed",
       "actual": "1000000000000",
       "pass": true
     },
@@ -223,7 +223,7 @@
     },
     {
       "label": "cross-book",
-      "actual": "(ok (tuple (acquired u4500000000000) (spent u8772494550)))",
+      "actual": "(ok (tuple (acquired u4500000000000) (spent u8655051375)))",
       "pass": true
     },
     {
@@ -237,28 +237,28 @@
       "pass": true
     },
     {
-      "label": "3% rung filled",
+      "label": "5% rung filled",
       "actual": "none",
       "pass": true
     },
     {
-      "label": "1% rung half filled",
+      "label": "2.5% rung half filled",
       "actual": "true",
       "pass": true
     },
     {
-      "label": "duplicate 1% rung untouched (later in queue)",
+      "label": "duplicate 2.5% rung untouched (later in queue)",
       "actual": "1000000000000",
       "pass": true
     },
     {
       "label": "A claims across 3 rungs",
-      "actual": "(ok u5739396900)",
+      "actual": "(ok u5667909750)",
       "pass": true
     },
     {
-      "label": "A STX = 15% + 3% fills + 2/5 of the 1% fill",
-      "actual": "5739396900",
+      "label": "A STX = 15% + 5% fills + 2/5 of the 2.5% fill",
+      "actual": "5667909750",
       "pass": true
     },
     {
@@ -267,47 +267,47 @@
       "pass": true
     },
     {
-      "label": "A got 2/5 of the unfilled 1% MIA",
+      "label": "A got 2/5 of the unfilled 2.5% MIA",
       "actual": "1000000000000",
       "pass": true
     },
     {
-      "label": "1% rung re-placed for B",
+      "label": "2.5% rung re-placed for B",
       "actual": "1500000000000",
       "pass": true
     },
     {
-      "label": "B leaves 1% + duplicate",
-      "actual": "(ok (tuple (mia u2500000000000) (stx u3033097650)))",
+      "label": "B leaves 2.5% + duplicate",
+      "actual": "(ok (tuple (mia u2500000000000) (stx u2987141625)))",
       "pass": true
     },
     {
-      "label": "mia-rung-0100 MIA = 0",
+      "label": "mia-rung-0250 MIA = 0",
       "actual": "0",
       "pass": true
     },
     {
-      "label": "mia-rung-0100 STX = 0",
+      "label": "mia-rung-0250 STX = 0",
       "actual": "0",
       "pass": true
     },
     {
-      "label": "mia-rung-0100 offer gone",
+      "label": "mia-rung-0250 offer gone",
       "actual": "none",
       "pass": true
     },
     {
-      "label": "mia-rung-0300 MIA = 0",
+      "label": "mia-rung-0500 MIA = 0",
       "actual": "0",
       "pass": true
     },
     {
-      "label": "mia-rung-0300 STX = 0",
+      "label": "mia-rung-0500 STX = 0",
       "actual": "0",
       "pass": true
     },
     {
-      "label": "mia-rung-0300 offer gone",
+      "label": "mia-rung-0500 offer gone",
       "actual": "none",
       "pass": true
     },
@@ -327,17 +327,17 @@
       "pass": true
     },
     {
-      "label": "mia-rung-0100-b MIA = 0",
+      "label": "mia-rung-0250-b MIA = 0",
       "actual": "0",
       "pass": true
     },
     {
-      "label": "mia-rung-0100-b STX = 0",
+      "label": "mia-rung-0250-b STX = 0",
       "actual": "0",
       "pass": true
     },
     {
-      "label": "mia-rung-0100-b offer gone",
+      "label": "mia-rung-0250-b offer gone",
       "actual": "none",
       "pass": true
     },
@@ -352,6 +352,6 @@
       "pass": true
     }
   ],
-  "url": "https://stxer.xyz/simulations/mainnet/ac7c11d9bedd9d59fedf96a8cee66666",
-  "parentHeight": 9690886
+  "url": "https://stxer.xyz/simulations/mainnet/4d88821c4d0927926b7fba02ffa69039",
+  "parentHeight": 9690891
 }
