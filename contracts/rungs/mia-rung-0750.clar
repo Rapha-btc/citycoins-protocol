@@ -118,9 +118,10 @@
 (define-private (pay-stx (who principal))
   (let (
       (h (unwrap! (map-get? holders who) ERR_NO_SHARES))
-      (owed (/ (* (get shares h) (- (var-get acc-per-share) (get debt h))) ACC_SCALE))
+      (acc (var-get acc-per-share))
+      (owed (/ (* (get shares h) (- acc (get debt h))) ACC_SCALE))
     )
-    (map-set holders who (merge h { debt: (var-get acc-per-share) }))
+    (map-set holders who (merge h { debt: acc }))
     (and
       (> owed u0)
       (begin
