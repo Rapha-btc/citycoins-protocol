@@ -8,16 +8,16 @@
 ))
 
 (define-constant RUNG_HASHES (list
-  0xae5a80f3e579974b30e887888a5d86cffd89758290b71856ab9ced2f423a83dd
-  0x3830ba01742a39f159b35b7673cbea193c1ceece0ef044d1bbd6ffb6a5a43d7d
-  0x977462a4209412bd830567bf96e67480724aeadbfd7d20293f9e787a60e77a4a
-  0x9c288a22091c2d88a36f0b9e9c9ba3250ff01e21c79aeeb7c3faed04ac5eb9fc
-  0x42d90be6ec2ed5897ad3d1990178875ca4a20680aff76d99eeb21bfb147aa1cf
-  0x0785b0aa44878d0bc27a95356fa3fe61bcf2f173f4f5bb63eb85e3af4200e727
-  0x3f35594d876c6a9925bed5f6dbaffcc0d077a50351222e1f1493362a4f7c80e8
-  0x7dfe03b34392294d202f8297002cc6a020a3764f56456626dc42689e186d1150
-  0xeb718dbf54adb6eed0e5e18747bc3124d64c1ed915458c71e1429683e3656f1c
-  0x778e4153cd76a94b9d82e08e62db1cb21cc84e9843ee07147c6f53b6b74d70aa
+  0x66a8da1c61b7be88b57802ef5645f9a7d447c2762d0fc755d0a6f07c1ce0c72a
+  0xeae025e7e3dc96a8e3e050ac43b5a24dfc2d6b769f0b6b03a799b076a51c5f12
+  0xab19b840a67653bad5a6a29fb6369cff5d3cce0b73acbb9c15ab1973bdd19c6a
+  0xcb4bed27c5bedc9d96dd9601367bfe25476543ddb8d05a6af9424520d05110ca
+  0x27f7fdecd245dfafc96bee497c1e474aec005702e6fe394da0a4708e8804b8d3
+  0x7b1dc91953385e0c9444e00225eb28dc9f83dd9f569753059facd687f4e10252
+  0x92580771220752d2cf82d77a8bf53d37f5bc69d28b3fe96386afc529e6efc685
+  0xc380145b5983b53506a78410d1d9646db43e4cdae96ccc80e09e47f05473f5f3
+  0x11c848c847d09611ee8eb519a9397070a05c1732ff5f422a6665302a60316ba3
+  0x27c8b25c83194f66481118abfe6663223fcd6fb7286305201ed51a5b092b63d4
 ))
 
 (define-constant ERR_EMPTY (err u29201))
@@ -33,7 +33,7 @@
 
 (define-private (check-rung
     (target <rung-trait>)
-    (acc (response (list 12 principal) uint))
+    (acc (response (list 10 principal) uint))
   )
   (let (
       (seen (try! acc))
@@ -41,7 +41,7 @@
     )
     (asserts! (is-rung who) ERR_NOT_RUNG)
     (asserts! (is-none (index-of? seen who)) ERR_DUPLICATE)
-    (ok (unwrap! (as-max-len? (append seen who) u12) ERR_DUPLICATE))
+    (ok (unwrap! (as-max-len? (append seen who) u10) ERR_DUPLICATE))
   )
 )
 
@@ -57,7 +57,7 @@
 
 (define-public (vote-and-place
     (proposal <proposal-trait>)
-    (rungs (list 12 <rung-trait>))
+    (rungs (list 10 <rung-trait>))
   )
   (begin
     (asserts! (> (len rungs) u0) ERR_EMPTY)

@@ -78,7 +78,7 @@
     },
     {
       "label": "contract-hash? = sha512/256 of source",
-      "actual": "(ok 0xae5a80f3e579974b30e887888a5d86cffd89758290b71856ab9ced2f423a83dd)",
+      "actual": "(ok 0x66a8da1c61b7be88b57802ef5645f9a7d447c2762d0fc755d0a6f07c1ce0c72a)",
       "pass": true
     },
     {
@@ -178,7 +178,7 @@
     },
     {
       "label": "CCIP-028 executed",
-      "actual": "(some u264956)",
+      "actual": "(some u264966)",
       "pass": true
     },
     {
@@ -357,6 +357,6 @@
       "pass": true
     }
   ],
-  "url": "https://stxer.xyz/simulations/mainnet/365cf8ffa2dfd4f340787f8957efb33e",
-  "parentHeight": 9690904
+  "url": "https://stxer.xyz/simulations/mainnet/15dc42ea82f1f2bb6ebd8a73cb2ece57",
+  "parentHeight": 9691815
 }

@@ -18,7 +18,7 @@ const DEPLOYER = 'SP102V8P0F7JX67ARQ77WEA3D3CFB5XW39REDT0AM';
 const R = Object.fromEntries(DISCOUNTS.map(function r(b) { return [b, `${DEPLOYER}.${rungName(b)}`]; }));
 const DUP = `${DEPLOYER}.mia-rung-0250-b`, FAKE = `${DEPLOYER}.mia-rung-fake`;
 const DISPATCH = `${DEPLOYER}.mia-rung-dispatch`, VOTE = `${DEPLOYER}.mia-rung-vote`, SEND = `${DEPLOYER}.sim-stx-send`;
-const ALL = [...DISCOUNTS.map(function r(b) { return R[b]; }), DUP];
+const ALL = [...DISCOUNTS.slice(0, 9).map(function r(b) { return R[b]; }), DUP];
 const M = 1000000n, PS = 100000000n;
 
 fs.mkdirSync(OUT, { recursive: true });
