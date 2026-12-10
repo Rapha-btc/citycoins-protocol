@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 
-export const DISCOUNTS = [50, 100, 200, 300, 500, 750, 1000, 1500];
+export const DISCOUNTS = [50, 100, 200, 300, 500, 750, 1000, 1500, 2000, 3000];
 const DIR = 'contracts/rungs';
 const template = fs.readFileSync(`${DIR}/mia-rung.clar`, 'utf8');
 

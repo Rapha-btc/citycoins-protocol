@@ -69,7 +69,7 @@ async function main() {
     check(`deploy #${i}`, t && !t.vm_error ? cvToString(deserializeCV(t.result)) : JSON.stringify(s.Result), function d(v) { return v === 'true' || v === '(ok true)'; });
   }
   check('contract-hash? = sha512/256 of source', await read(DISPATCH, `(contract-hash? '${R[50]})`), `(ok 0x${codeHash(rungSource(50))})`);
-  check('8 rungs are rungs', (await Promise.all(DISCOUNTS.map(function r(x) { return read(DISPATCH, `(is-rung '${R[x]})`); }))).join(), Array(8).fill('true').join());
+  check('10 rungs are rungs', (await Promise.all(DISCOUNTS.map(function r(x) { return read(DISPATCH, `(is-rung '${R[x]})`); }))).join(), Array(10).fill('true').join());
   check('duplicate 0.5% rung is a rung', await read(DISPATCH, `(is-rung '${DUP})`), 'true');
   check('modified rung is not a rung', await read(DISPATCH, `(is-rung '${FAKE})`), 'false');
 

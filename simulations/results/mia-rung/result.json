@@ -62,13 +62,23 @@
       "pass": true
     },
     {
+      "label": "deploy #12",
+      "actual": "(ok true)",
+      "pass": true
+    },
+    {
+      "label": "deploy #13",
+      "actual": "(ok true)",
+      "pass": true
+    },
+    {
       "label": "contract-hash? = sha512/256 of source",
       "actual": "(ok 0x6fcdc2f66478a8fc2509b143d2e06eb162e19d14fd77ad2d3a9cf6781bcdbf05)",
       "pass": true
     },
     {
-      "label": "8 rungs are rungs",
-      "actual": "true,true,true,true,true,true,true,true",
+      "label": "10 rungs are rungs",
+      "actual": "true,true,true,true,true,true,true,true,true,true",
       "pass": true
     },
     {
@@ -342,6 +352,6 @@
       "pass": true
     }
   ],
-  "url": "https://stxer.xyz/simulations/mainnet/31a36c78fdd91947623b48a5bedc732f",
-  "parentHeight": 9690876
+  "url": "https://stxer.xyz/simulations/mainnet/e96b87b74037d79aa8a71a36911bb6e5",
+  "parentHeight": 9690878
 }
