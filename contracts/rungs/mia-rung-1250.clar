@@ -1,6 +1,6 @@
 (define-constant BOOK 'SP287ZSWRHF9NJEM0RE4SC5E9X6MVQCA8DTTQCC1P.ccd015-redemption-book-mia-stx)
 (define-constant MIA 'SP1H1733V5MZ3SZ9XRW9FKYGEZT0JDGEB8Y634C7R.miamicoin-token-v2)
-(define-constant DISCOUNT_BPS u50)
+(define-constant DISCOUNT_BPS u1250)
 (define-constant BPS u10000)
 (define-constant PAR_SCALE (pow u10 u8))
 (define-constant MAX_MIA (* u10000000 (pow u10 u6)))
