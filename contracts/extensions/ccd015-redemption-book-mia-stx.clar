@@ -40,6 +40,8 @@
 (define-constant ERR_NO_BUDGET (err u15010))
 (define-constant ERR_PAR_NOT_SET (err u15011))
 (define-constant ERR_PAR_CALCULATION (err u15012))
+(define-constant ERR_CROSS_COOLDOWN (err u15013))
+(define-constant CROSS_COOLDOWN u2)
 
 (define-constant MICRO_CITYCOINS (pow u10 u6)) ;; MIA v2 carries 6 decimals
 (define-constant ONE_MILLION_MIA (* u1000000 MICRO_CITYCOINS))
@@ -78,6 +80,7 @@
 
 (define-data-var total-burned-mia uint u0)
 (define-data-var total-spent-ustx uint u0)
+(define-data-var last-cross-burn uint u0)
 
 ;; PUBLIC FUNCTIONS
 
@@ -301,6 +304,10 @@
     (asserts! (not (var-get paused)) ERR_PAUSED)
     (asserts! (> budget u0) ERR_NO_BUDGET)
     (asserts! (> (var-get par-scaled) u0) ERR_PAR_NOT_SET)
+    (asserts! (>= burn-block-height (+ (var-get last-cross-burn) CROSS_COOLDOWN))
+      ERR_CROSS_COOLDOWN
+    )
+    (var-set last-cross-burn burn-block-height)
     (let (
         ;; the allowance caps STX out at `budget`, even if the fill math is wrong
         (res (try! (as-contract? ((with-stx budget))
