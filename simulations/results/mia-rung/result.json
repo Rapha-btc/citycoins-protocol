@@ -72,6 +72,11 @@
       "pass": true
     },
     {
+      "label": "deploy #14",
+      "actual": "(ok true)",
+      "pass": true
+    },
+    {
       "label": "contract-hash? = sha512/256 of source",
       "actual": "(ok 0xae5a80f3e579974b30e887888a5d86cffd89758290b71856ab9ced2f423a83dd)",
       "pass": true
@@ -157,8 +162,8 @@
       "pass": true
     },
     {
-      "label": "vote-and-place with a fake rung -> u29104, no vote",
-      "actual": "(err u29104)",
+      "label": "vote-and-place with a fake rung -> u29204, no vote",
+      "actual": "(err u29204)",
       "pass": true
     },
     {
@@ -352,6 +357,6 @@
       "pass": true
     }
   ],
-  "url": "https://stxer.xyz/simulations/mainnet/4d88821c4d0927926b7fba02ffa69039",
-  "parentHeight": 9690891
+  "url": "https://stxer.xyz/simulations/mainnet/365cf8ffa2dfd4f340787f8957efb33e",
+  "parentHeight": 9690904
 }

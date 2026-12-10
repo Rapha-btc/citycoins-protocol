@@ -17,7 +17,8 @@ if (process.argv[1] && process.argv[1].endsWith('gen-mia-rungs.mjs')) {
     hashes.push(codeHash(src));
     console.log(rungName(bps), codeHash(src));
   }
-  const dp = `${DIR}/mia-rung-dispatch.clar`;
   const list = `(define-constant RUNG_HASHES (list\n${hashes.map(function h(x) { return `  0x${x}`; }).join('\n')}\n))`;
-  fs.writeFileSync(dp, fs.readFileSync(dp, 'utf8').replace(/\(define-constant RUNG_HASHES \(list[^)]*\)\)/s, list));
+  for (const dp of [`${DIR}/mia-rung-dispatch.clar`, `${DIR}/mia-rung-vote.clar`]) {
+    fs.writeFileSync(dp, fs.readFileSync(dp, 'utf8').replace(/\(define-constant RUNG_HASHES \(list[^)]*\)\)/s, list));
+  }
 }

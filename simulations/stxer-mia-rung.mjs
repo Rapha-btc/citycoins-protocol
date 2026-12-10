@@ -17,7 +17,7 @@ const FUNDER = process.env.STX_FUNDER || 'SP2XXSW2KPPTY7KJDYS9RQ868D7JH58QSZKK8K
 const DEPLOYER = 'SP102V8P0F7JX67ARQ77WEA3D3CFB5XW39REDT0AM';
 const R = Object.fromEntries(DISCOUNTS.map(function r(b) { return [b, `${DEPLOYER}.${rungName(b)}`]; }));
 const DUP = `${DEPLOYER}.mia-rung-0250-b`, FAKE = `${DEPLOYER}.mia-rung-fake`;
-const DISPATCH = `${DEPLOYER}.mia-rung-dispatch`, SEND = `${DEPLOYER}.sim-stx-send`;
+const DISPATCH = `${DEPLOYER}.mia-rung-dispatch`, VOTE = `${DEPLOYER}.mia-rung-vote`, SEND = `${DEPLOYER}.sim-stx-send`;
 const ALL = [...DISCOUNTS.map(function r(b) { return R[b]; }), DUP];
 const M = 1000000n, PS = 100000000n;
 
@@ -60,6 +60,7 @@ async function main() {
   b = b.addContractDeploy({ contract_name: 'mia-rung-0250-b', source_code: rungSource(250) });
   b = b.addContractDeploy({ contract_name: 'mia-rung-fake', source_code: rungSource(250).replace('(define-constant BPS u10000)', '(define-constant BPS u10001)') });
   b = b.addContractDeploy({ contract_name: 'mia-rung-dispatch', source_code: fs.readFileSync('contracts/rungs/mia-rung-dispatch.clar', 'utf8') });
+  b = b.addContractDeploy({ contract_name: 'mia-rung-vote', source_code: fs.readFileSync('contracts/rungs/mia-rung-vote.clar', 'utf8') });
   b = b.addContractDeploy({ contract_name: 'sim-stx-send', source_code: '(define-public (send (amount uint) (to principal)) (stx-transfer? amount tx-sender to))\n' });
   sid = await b.run();
   report.url = `https://stxer.xyz/simulations/mainnet/${sid}`; report.parentHeight = tip.height; console.log(report.url); save();
@@ -94,9 +95,9 @@ async function main() {
   }
   let last;
   for (const who of APPROVERS) if ((await read(DIRECT, `(has-signalled '${PROPOSAL} '${who})`)) === 'false') { last = who; break; }
-  await call('vote-and-place with a fake rung -> u29104, no vote', last, DISPATCH, 'vote-and-place', [p(PROPOSAL), rungs([R[250], FAKE])], '(err u29104)');
+  await call('vote-and-place with a fake rung -> u29204, no vote', last, VOTE, 'vote-and-place', [p(PROPOSAL), rungs([R[250], FAKE])], '(err u29204)');
   check('still not executed', await read(BASE, `(executed-at '${PROPOSAL})`), 'none');
-  await call('last approver: vote-and-place executes and places 4 rungs', last, DISPATCH, 'vote-and-place', [p(PROPOSAL), rungs(ALL)], function v(x) { return x.includes('(placed u4)') && x.includes('(signals u3)'); });
+  await call('last approver: vote-and-place executes and places 4 rungs', last, VOTE, 'vote-and-place', [p(PROPOSAL), rungs(ALL)], function v(x) { return x.includes('(placed u4)') && x.includes('(signals u3)'); });
   check('CCIP-028 executed', await read(BASE, `(executed-at '${PROPOSAL})`), function s(v) { return v.startsWith('(some'); });
   const par = uint(await read(BOOK, '(get-par-scaled)'));
   const o50 = await offer(R[250]), o200 = await offer(R[500]), o1500 = await offer(R[1500]), od = await offer(DUP);

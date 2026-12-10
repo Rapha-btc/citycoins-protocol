@@ -1,5 +1,3 @@
-(use-trait proposal-trait 'SP8A9HZ3PKST0S42VM9523Z9NV42SZ026V4K39WH.proposal-trait.proposal-trait)
-
 (define-trait rung-trait (
   (deposit
     (uint)
@@ -190,20 +188,5 @@
   (begin
     (try! (check-rungs rungs))
     (ok (fold place-one rungs u0))
-  )
-)
-
-(define-public (vote-and-place
-    (proposal <proposal-trait>)
-    (rungs (list 12 <rung-trait>))
-  )
-  (begin
-    (try! (check-rungs rungs))
-    (ok {
-      signals: (try! (contract-call? 'SP8A9HZ3PKST0S42VM9523Z9NV42SZ026V4K39WH.ccd001-direct-execute
-        direct-execute proposal
-      )),
-      placed: (fold place-one rungs u0),
-    })
   )
 )
