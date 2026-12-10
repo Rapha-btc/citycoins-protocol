@@ -1,0 +1,197 @@
+{
+  "status": "passed",
+  "checks": [
+    {
+      "label": "deploy #0",
+      "actual": "(ok true)",
+      "pass": true
+    },
+    {
+      "label": "deploy #1",
+      "actual": "(ok true)",
+      "pass": true
+    },
+    {
+      "label": "par before CCIP-028",
+      "actual": "u0",
+      "pass": true
+    },
+    {
+      "label": "A deposits 4M before execution",
+      "actual": "(ok (tuple (notification \"rung-deposit\") (payload (tuple (amount u4000000000000) (shares u4000000000000) (who SP3HXJJMJQ06GNAZ8XWDN1QM48JEDC6PP6W3YZPZJ)))))",
+      "pass": true
+    },
+    {
+      "label": "B deposits 3M before execution",
+      "actual": "(ok (tuple (notification \"rung-deposit\") (payload (tuple (amount u3000000000000) (shares u3000000000000) (who SP22WH53NS94VR6N145ZX77BK4S0EWFBE41VW3Z6B)))))",
+      "pass": true
+    },
+    {
+      "label": "place before par -> u29005",
+      "actual": "(err u29005)",
+      "pass": true
+    },
+    {
+      "label": "over 10M cap -> u29001",
+      "actual": "(err u29001)",
+      "pass": true
+    },
+    {
+      "label": "rung holds 7M",
+      "actual": "7000000000000",
+      "pass": true
+    },
+    {
+      "label": "CCIP-028 executed",
+      "actual": "(some u264953)",
+      "pass": true
+    },
+    {
+      "label": "par set",
+      "actual": "true",
+      "pass": true
+    },
+    {
+      "label": "anyone places the rung",
+      "actual": "(ok (tuple (notification \"rung-place\") (payload (tuple (amount u7000000000000) (ask u14011481400)))))",
+      "pass": true
+    },
+    {
+      "label": "place again -> u29004",
+      "actual": "(err u29004)",
+      "pass": true
+    },
+    {
+      "label": "book offer = 7M",
+      "actual": "7000000000000",
+      "pass": true
+    },
+    {
+      "label": "ask = 98% of par",
+      "actual": "14011481400",
+      "pass": true
+    },
+    {
+      "label": "bundler offers 1M at par",
+      "actual": "(ok true)",
+      "pass": true
+    },
+    {
+      "label": "funder sends half the rung ask to the book",
+      "actual": "(ok true)",
+      "pass": true
+    },
+    {
+      "label": "cross-book",
+      "actual": "(ok (tuple (acquired u3500000000000) (spent u7005740700)))",
+      "pass": true
+    },
+    {
+      "label": "bundler at par not filled",
+      "actual": "474060222452067",
+      "pass": true
+    },
+    {
+      "label": "bundler offer untouched",
+      "actual": "1000000000000",
+      "pass": true
+    },
+    {
+      "label": "rung partially filled (~half)",
+      "actual": "true",
+      "pass": true
+    },
+    {
+      "label": "rung got the budget",
+      "actual": "7005740700",
+      "pass": true
+    },
+    {
+      "label": "A owed 4/7 of STX",
+      "actual": "4003280400",
+      "pass": true
+    },
+    {
+      "label": "A claims",
+      "actual": "(ok u4003280400)",
+      "pass": true
+    },
+    {
+      "label": "A received 4/7",
+      "actual": "4003280400",
+      "pass": true
+    },
+    {
+      "label": "C deposits 1M after placement",
+      "actual": "(ok (tuple (notification \"rung-deposit\") (payload (tuple (amount u1000000000000) (shares u2000000000000) (who SP1FJ0MY8M18KZF43E85WJN48SDXYS1EC4BCQW02S)))))",
+      "pass": true
+    },
+    {
+      "label": "book offer grew by 1M",
+      "actual": "4500000000000",
+      "pass": true
+    },
+    {
+      "label": "B leaves",
+      "actual": "(ok (tuple (notification \"rung-leave\") (payload (tuple (mia u1500000000000) (shares u3000000000000) (stx u3002460300) (who SP22WH53NS94VR6N145ZX77BK4S0EWFBE41VW3Z6B)))))",
+      "pass": true
+    },
+    {
+      "label": "B got ~3/7 of the unfilled MIA",
+      "actual": "true",
+      "pass": true
+    },
+    {
+      "label": "B got 3/7 of the STX",
+      "actual": "3002460300",
+      "pass": true
+    },
+    {
+      "label": "rung re-placed after B left",
+      "actual": "true",
+      "pass": true
+    },
+    {
+      "label": "A leaves",
+      "actual": "(ok (tuple (notification \"rung-leave\") (payload (tuple (mia u2000000000000) (shares u4000000000000) (stx u0) (who SP3HXJJMJQ06GNAZ8XWDN1QM48JEDC6PP6W3YZPZJ)))))",
+      "pass": true
+    },
+    {
+      "label": "C leaves (last)",
+      "actual": "(ok (tuple (notification \"rung-leave\") (payload (tuple (mia u1000000000000) (shares u2000000000000) (stx u0) (who SP1FJ0MY8M18KZF43E85WJN48SDXYS1EC4BCQW02S)))))",
+      "pass": true
+    },
+    {
+      "label": "rung MIA = 0",
+      "actual": "0",
+      "pass": true
+    },
+    {
+      "label": "rung STX = 0",
+      "actual": "0",
+      "pass": true
+    },
+    {
+      "label": "rung offer gone",
+      "actual": "none",
+      "pass": true
+    },
+    {
+      "label": "total shares = 0",
+      "actual": "0",
+      "pass": true
+    },
+    {
+      "label": "A+B+C MIA = start - burned",
+      "actual": "2849445240557132",
+      "pass": true
+    },
+    {
+      "label": "C cancels bundler offer",
+      "actual": "(ok true)",
+      "pass": true
+    }
+  ],
+  "url": "https://stxer.xyz/simulations/mainnet/5e8438ca775729b3f5e1ac1027eb90be",
+  "parentHeight": 9690737
+}
