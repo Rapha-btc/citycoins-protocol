@@ -51,6 +51,18 @@
     (try! (contract-call? .ccd015-redemption-book-mia-stx set-min-deposit u100000000000))
     (try! (contract-call? .ccd015-redemption-book-mia-stx update-par))
     (try! (contract-call? .ccd015-redemption-book-mia-stx set-paused false))
+    ;; place what the rungs collected before execution; a rung that was never
+    ;; initialized or holds nothing simply skips, it never blocks activation
+    (is-ok (contract-call? .mia-rung-250-v1 push))
+    (is-ok (contract-call? .mia-rung-500-v1 push))
+    (is-ok (contract-call? .mia-rung-750-v1 push))
+    (is-ok (contract-call? .mia-rung-1000-v1 push))
+    (is-ok (contract-call? .mia-rung-1500-v1 push))
+    (is-ok (contract-call? .mia-rung-2000-v1 push))
+    (is-ok (contract-call? .mia-rung-2500-v1 push))
+    (is-ok (contract-call? .mia-rung-3000-v1 push))
+    (is-ok (contract-call? .mia-rung-3500-v1 push))
+    (is-ok (contract-call? .mia-rung-3750-v1 push))
     (print {
       event: "ccip028-activated",
       book: .ccd015-redemption-book-mia-stx,
