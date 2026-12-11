@@ -69,8 +69,8 @@
 )
 (define-data-var unfilled-index uint SCALE)
 (define-data-var proceeds-index uint u0)
-(define-data-var held-sats uint u0)
-(define-data-var reserved-sats uint u0)
+(define-data-var held-mia uint u0)
+(define-data-var reserved-mia uint u0)
 (define-map epoch-final-unfilled
   uint
   uint
@@ -103,9 +103,9 @@
     scale: (var-get scale),
     unfilled-index: (var-get unfilled-index),
     proceeds-index: (var-get proceeds-index),
-    held-sats: (var-get held-sats),
+    held-mia: (var-get held-mia),
     resting: (market-size),
-    pooled: (pooled-sbtc),
+    pooled: (pooled-mia),
   }
 )
 
@@ -122,7 +122,7 @@
         ))
         (sh (carried stored from to))
         (input (if (and current (is-eq (var-get members) u1))
-          (+ (market-size) (var-get held-sats))
+          (+ (market-size) (var-get held-mia))
           (/
             (* sh
               (if current
@@ -142,13 +142,13 @@
       )
       {
         shares: sh,
-        sbtc: (get input payout),
+        mia: (get input payout),
         stx: (get proceeds payout),
       }
     )
     {
       shares: u0,
-      sbtc: u0,
+      mia: u0,
       stx: u0,
     }
   )
@@ -268,7 +268,7 @@
     ))
 )
 
-(define-read-only (pooled-sbtc)
+(define-read-only (pooled-mia)
   (/ (* (var-get total-shares) (var-get unfilled-index)) SCALE)
 )
 
@@ -297,15 +297,15 @@
   (let (
       (shares (var-get total-shares))
       (local (sub0 (unwrap-panic (contract-call? MIA get-balance current-contract))
-        (var-get reserved-sats)
+        (var-get reserved-mia)
       ))
       (actual (+ (market-size) local))
-      (recorded (pooled-sbtc))
+      (recorded (pooled-mia))
       (stx-now (stx-get-balance current-contract))
       (gained (sub0 stx-now (var-get stx-accounted)))
     )
     (asserts! (var-get initialized) ERR_NOT_INITIALIZED)
-    (var-set held-sats local)
+    (var-set held-mia local)
     (if (is-eq shares u0)
       (ok true)
       (let (
@@ -350,13 +350,13 @@
     (asserts! (var-get initialized) ERR_NOT_INITIALIZED)
     (asserts! (>= amount MIN_DEPOSIT) ERR_TOO_SMALL)
     (try! (sync))
-    (asserts! (<= (+ amount (var-get held-sats) (market-size)) MAX_MIA) ERR_CAP)
+    (asserts! (<= (+ amount (var-get held-mia) (market-size)) MAX_MIA) ERR_CAP)
     (let ((paid (try! (settle-proceeds member))))
       (try! (contract-call? MIA transfer amount member current-contract none))
       (let (
-          (to-push (+ amount (var-get held-sats)))
+          (to-push (+ amount (var-get held-mia)))
           (orphan (if (is-eq (var-get total-shares) u0)
-            (+ (market-size) (var-get held-sats))
+            (+ (market-size) (var-get held-mia))
             u0
           ))
           (shares (/ (* (+ amount orphan) SCALE) (var-get unfilled-index)))
@@ -371,8 +371,8 @@
             (>= (+ to-push (market-size)) MIN_MARKET)
             (is-ok (push-to-market to-push))
           )
-          (var-set held-sats u0)
-          (var-set held-sats to-push)
+          (var-set held-mia u0)
+          (var-set held-mia to-push)
         )
         (map-set positions member {
           epoch: epo,
@@ -388,7 +388,7 @@
           shares: shares,
           epoch: epo,
           stx-paid: (get stx paid),
-          sbtc-paid: (get sbtc paid),
+          mia-paid: (get mia paid),
         })
       )
     )
@@ -400,7 +400,7 @@
     (asserts! (var-get initialized) ERR_NOT_INITIALIZED)
     (try! (sync))
     (let (
-        (to-push (var-get held-sats))
+        (to-push (var-get held-mia))
         (pushed (and
           (> to-push u0)
           (>= (+ to-push (market-size)) MIN_MARKET)
@@ -408,7 +408,7 @@
         ))
       )
       (if pushed
-        (var-set held-sats u0)
+        (var-set held-mia u0)
         true
       )
       (ok pushed)
@@ -441,7 +441,7 @@
               partial
             ))
             (take (if (and full (is-eq (var-get members) u1))
-              (+ (market-size) (var-get held-sats))
+              (+ (market-size) (var-get held-mia))
               (if full
                 mine
                 amount
@@ -452,11 +452,11 @@
           (and
             (> take u0)
             (begin
-              (try! (pull-to-held-sats take))
+              (try! (pull-to-held-mia take))
               (try! (as-contract? ((with-ft MIA MIA_NAME take))
                 (try! (contract-call? MIA transfer take current-contract member none))
               ))
-              (var-set held-sats (- (var-get held-sats) take))
+              (var-set held-mia (- (var-get held-mia) take))
               true
             )
           )
@@ -483,7 +483,7 @@
             )
           )
           (ok {
-            sbtc: take,
+            mia: take,
             stx: (get stx paid),
           })
         )
@@ -532,15 +532,15 @@
     )
     (let (
         (free (sub0 (unwrap-panic (contract-call? MIA get-balance current-contract))
-          (var-get reserved-sats)
+          (var-get reserved-mia)
         ))
         (final-proceeds (var-get proceeds-index))
       )
       (map-set epoch-final-proceeds epo final-proceeds)
       (map-set epoch-final-unfilled epo (var-get unfilled-index))
       (map-set epoch-final-scale epo (var-get scale))
-      (var-set reserved-sats (+ (var-get reserved-sats) free))
-      (var-set held-sats u0)
+      (var-set reserved-mia (+ (var-get reserved-mia) free))
+      (var-set held-mia u0)
       (map-set epoch-reserve epo {
         left: (var-get members),
         reserve: free,
@@ -626,7 +626,7 @@
           (try! (contract-call? MIA transfer back current-contract who none))
         ))
       )
-      (var-set reserved-sats (- (var-get reserved-sats) back))
+      (var-set reserved-mia (- (var-get reserved-mia) back))
       (and (not current) (count-reserve-claim pos-epoch back owed))
       (if current
         (map-set positions who
@@ -640,12 +640,12 @@
       )
       (ok {
         stx: owed,
-        sbtc: back,
+        mia: back,
       })
     )
     (ok {
       stx: u0,
-      sbtc: u0,
+      mia: u0,
     })
   )
 )
@@ -670,8 +670,8 @@
   (market-size)
 )
 
-(define-private (pull-to-held-sats (amount uint))
-  (let ((have (var-get held-sats)))
+(define-private (pull-to-held-mia (amount uint))
+  (let ((have (var-get held-mia)))
     (if (>= have amount)
       (ok true)
       (let ((on-market (on-book)))
@@ -679,7 +679,7 @@
         (try! (as-contract? ()
           (try! (contract-call? MARKET cancel-offer))
         ))
-        (var-set held-sats (+ have on-market))
+        (var-set held-mia (+ have on-market))
         (ok true)
       )
     )
