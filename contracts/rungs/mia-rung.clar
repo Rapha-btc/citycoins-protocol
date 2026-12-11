@@ -482,6 +482,7 @@
               (var-set unfilled-index SCALE)
             )
           )
+          (is-ok (push))
           (ok {
             mia: take,
             stx: (get stx paid),

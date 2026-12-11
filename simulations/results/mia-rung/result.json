@@ -77,22 +77,77 @@
       "pass": true
     },
     {
-      "label": "contract-hash? = sha512/256 of source",
-      "actual": "(ok 0x66a8da1c61b7be88b57802ef5645f9a7d447c2762d0fc755d0a6f07c1ce0c72a)",
+      "label": "deploy #15",
+      "actual": "(ok true)",
       "pass": true
     },
     {
-      "label": "10 rungs are rungs",
+      "label": "init 250",
+      "actual": "(ok true)",
+      "pass": true
+    },
+    {
+      "label": "init 500",
+      "actual": "(ok true)",
+      "pass": true
+    },
+    {
+      "label": "init 750",
+      "actual": "(ok true)",
+      "pass": true
+    },
+    {
+      "label": "init 1000",
+      "actual": "(ok true)",
+      "pass": true
+    },
+    {
+      "label": "init 1500",
+      "actual": "(ok true)",
+      "pass": true
+    },
+    {
+      "label": "init 2000",
+      "actual": "(ok true)",
+      "pass": true
+    },
+    {
+      "label": "init 2500",
+      "actual": "(ok true)",
+      "pass": true
+    },
+    {
+      "label": "init 3000",
+      "actual": "(ok true)",
+      "pass": true
+    },
+    {
+      "label": "init 3500",
+      "actual": "(ok true)",
+      "pass": true
+    },
+    {
+      "label": "init 3750",
+      "actual": "(ok true)",
+      "pass": true
+    },
+    {
+      "label": "init twice -> u7002",
+      "actual": "(err u7002)",
+      "pass": true
+    },
+    {
+      "label": "wrong bps for name -> u7009",
+      "actual": "(err u7009)",
+      "pass": true
+    },
+    {
+      "label": "book seats the 10 rungs",
       "actual": "true,true,true,true,true,true,true,true,true,true",
       "pass": true
     },
     {
-      "label": "duplicate 2.5% rung is a rung",
-      "actual": "true",
-      "pass": true
-    },
-    {
-      "label": "modified rung is not a rung",
+      "label": "a clone is not seated",
       "actual": "false",
       "pass": true
     },
@@ -102,13 +157,8 @@
       "pass": true
     },
     {
-      "label": "B dispatches 3M@2.5%",
-      "actual": "(ok u3000000000000)",
-      "pass": true
-    },
-    {
-      "label": "B deposits 1M straight into the duplicate 2.5% rung",
-      "actual": "(ok u1000000000000)",
+      "label": "B deposits 3M@2.5%",
+      "actual": "(ok (tuple (amount u3000000000000) (epoch u0) (mia-paid u0) (shares u3000000000000) (stx-paid u0)))",
       "pass": true
     },
     {
@@ -117,7 +167,17 @@
       "pass": true
     },
     {
-      "label": "fake rung -> u29104",
+      "label": "MIA waits in the 2.5% rung before par",
+      "actual": "5000000000000",
+      "pass": true
+    },
+    {
+      "label": "push before par places nothing",
+      "actual": "(ok u0)",
+      "pass": true
+    },
+    {
+      "label": "clone rung -> u29104",
       "actual": "(err u29104)",
       "pass": true
     },
@@ -127,78 +187,53 @@
       "pass": true
     },
     {
-      "label": "sum != total -> u29102",
-      "actual": "(err u29102)",
-      "pass": true
-    },
-    {
-      "label": "zero allocation -> u29103",
-      "actual": "(err u29103)",
-      "pass": true
-    },
-    {
-      "label": "over 10M in one rung -> u29001",
-      "actual": "(err u29001)",
-      "pass": true
-    },
-    {
-      "label": "place before par places nothing",
-      "actual": "(ok u0)",
-      "pass": true
-    },
-    {
-      "label": "C deposits then changes mind",
-      "actual": "(ok u1000000)",
-      "pass": true
-    },
-    {
-      "label": "C leaves before close",
-      "actual": "(ok (tuple (mia u1000000) (stx u0)))",
+      "label": "over 10M in one rung -> u7017",
+      "actual": "(err u7017)",
       "pass": true
     },
     {
       "label": "signal SP7DGES13508FHRWS1FB0J3SZA326FP6QRMB6JDE",
+      "actual": "(ok u1)",
+      "pass": true
+    },
+    {
+      "label": "signal SP3YYGCGX1B62CYAH4QX7PQE63YXG7RDTXD8BQHJQ",
       "actual": "(ok u2)",
       "pass": true
     },
     {
-      "label": "vote-and-place with a fake rung -> u29204, no vote",
-      "actual": "(err u29204)",
-      "pass": true
-    },
-    {
-      "label": "still not executed",
-      "actual": "none",
-      "pass": true
-    },
-    {
-      "label": "last approver: vote-and-place executes and places 4 rungs",
-      "actual": "(ok (tuple (placed u4) (signals u3)))",
+      "label": "signal SPN4Y5QPGQA8882ZXW90ADC2DHYXMSTN8VAR8C3X",
+      "actual": "(ok u3)",
       "pass": true
     },
     {
       "label": "CCIP-028 executed",
-      "actual": "(some u264966)",
+      "actual": "(some u264988)",
       "pass": true
     },
     {
-      "label": "2.5% rung offer 5M at 97.5% par",
+      "label": "vault is an extension",
+      "actual": "true",
+      "pass": true
+    },
+    {
+      "label": "par set",
+      "actual": "true",
+      "pass": true
+    },
+    {
+      "label": "2.5% rung placed 5M at 97.5% par",
       "actual": "5000000000000/9957138750",
       "pass": true
     },
     {
-      "label": "5% rung offer 1M at 95% par",
+      "label": "5% rung placed 1M at 95% par",
       "actual": "1940365500",
       "pass": true
     },
     {
-      "label": "15% rung offer 1M at 85% par",
+      "label": "15% rung placed 1M at 85% par",
       "actual": "1736116500",
-      "pass": true
-    },
-    {
-      "label": "duplicate 2.5% rung placed",
-      "actual": "1000000000000",
       "pass": true
     },
     {
@@ -207,13 +242,13 @@
       "pass": true
     },
     {
-      "label": "deposit after close -> u29003",
-      "actual": "(err u29003)",
+      "label": "2.5% rung holds nothing outside the book",
+      "actual": "0",
       "pass": true
     },
     {
-      "label": "place again -> u29004",
-      "actual": "(err u29004)",
+      "label": "regular offer of 50k -> u15005",
+      "actual": "(err u15005)",
       "pass": true
     },
     {
@@ -227,8 +262,23 @@
       "pass": true
     },
     {
-      "label": "cross-book",
+      "label": "cross before one week -> u15014",
+      "actual": "(err u15014)",
+      "pass": true
+    },
+    {
+      "label": "cross after one week",
       "actual": "(ok (tuple (acquired u4500000000000) (spent u8655051375)))",
+      "pass": true
+    },
+    {
+      "label": "1 STX more lands in the book",
+      "actual": "(ok true)",
+      "pass": true
+    },
+    {
+      "label": "second cross at once -> u15013",
+      "actual": "(err u15013)",
       "pass": true
     },
     {
@@ -252,13 +302,8 @@
       "pass": true
     },
     {
-      "label": "duplicate 2.5% rung untouched (later in queue)",
-      "actual": "1000000000000",
-      "pass": true
-    },
-    {
       "label": "A claims across 3 rungs",
-      "actual": "(ok u5667909750)",
+      "actual": "(ok (tuple (mia u0) (stx u5667909750)))",
       "pass": true
     },
     {
@@ -267,88 +312,88 @@
       "pass": true
     },
     {
-      "label": "A leaves 3 rungs",
+      "label": "C joins the half-filled 2.5% rung with 1M",
+      "actual": "(ok (tuple (amount u1000000000000) (epoch u0) (mia-paid u0) (shares u2000000000000) (stx-paid u0)))",
+      "pass": true
+    },
+    {
+      "label": "2.5% offer grew by 1M and repriced",
+      "actual": "3500000000000/6969997125",
+      "pass": true
+    },
+    {
+      "label": "C withdraws everything",
       "actual": "(ok (tuple (mia u1000000000000) (stx u0)))",
       "pass": true
     },
     {
-      "label": "A got 2/5 of the unfilled 2.5% MIA",
+      "label": "C gets back its 1M, not a share of old fills",
       "actual": "1000000000000",
       "pass": true
     },
     {
-      "label": "2.5% rung re-placed for B",
-      "actual": "1500000000000",
-      "pass": true
-    },
-    {
-      "label": "B leaves 2.5% + duplicate",
-      "actual": "(ok (tuple (mia u2500000000000) (stx u2987141625)))",
-      "pass": true
-    },
-    {
-      "label": "mia-rung-0250 MIA = 0",
+      "label": "C got no STX from fills before it joined",
       "actual": "0",
       "pass": true
     },
     {
-      "label": "mia-rung-0250 STX = 0",
+      "label": "withdraw put the rest straight back in the book",
+      "actual": "2500000000000",
+      "pass": true
+    },
+    {
+      "label": "sold-out rung: A has no position left -> u7006",
+      "actual": "(err u7006)",
+      "pass": true
+    },
+    {
+      "label": "A withdraws all from the 2.5% rung",
+      "actual": "(ok (tuple (mia u1000000000000) (stx u0)))",
+      "pass": true
+    },
+    {
+      "label": "A got about 2/5 of the unfilled 2.5% MIA",
+      "actual": "1000000000000",
+      "pass": true
+    },
+    {
+      "label": "B withdraws all",
+      "actual": "(ok (tuple (mia u1500000000000) (stx u2987141625)))",
+      "pass": true
+    },
+    {
+      "label": "mia-rung-250-v1 MIA dust <= 2",
       "actual": "0",
       "pass": true
     },
     {
-      "label": "mia-rung-0250 offer gone",
+      "label": "mia-rung-250-v1 offer gone",
       "actual": "none",
       "pass": true
     },
     {
-      "label": "mia-rung-0500 MIA = 0",
+      "label": "mia-rung-500-v1 MIA dust <= 2",
       "actual": "0",
       "pass": true
     },
     {
-      "label": "mia-rung-0500 STX = 0",
-      "actual": "0",
-      "pass": true
-    },
-    {
-      "label": "mia-rung-0500 offer gone",
+      "label": "mia-rung-500-v1 offer gone",
       "actual": "none",
       "pass": true
     },
     {
-      "label": "mia-rung-1500 MIA = 0",
+      "label": "mia-rung-1500-v1 MIA dust <= 2",
       "actual": "0",
       "pass": true
     },
     {
-      "label": "mia-rung-1500 STX = 0",
-      "actual": "0",
-      "pass": true
-    },
-    {
-      "label": "mia-rung-1500 offer gone",
+      "label": "mia-rung-1500-v1 offer gone",
       "actual": "none",
       "pass": true
     },
     {
-      "label": "mia-rung-0250-b MIA = 0",
-      "actual": "0",
-      "pass": true
-    },
-    {
-      "label": "mia-rung-0250-b STX = 0",
-      "actual": "0",
-      "pass": true
-    },
-    {
-      "label": "mia-rung-0250-b offer gone",
-      "actual": "none",
-      "pass": true
-    },
-    {
-      "label": "A+B+C MIA = start - burned - bundler escrow",
-      "actual": "2848445240557132",
+      "label": "A+B MIA = start - burned",
+      "actual": "2374385018105065",
       "pass": true
     },
     {
@@ -357,6 +402,6 @@
       "pass": true
     }
   ],
-  "url": "https://stxer.xyz/simulations/mainnet/15dc42ea82f1f2bb6ebd8a73cb2ece57",
-  "parentHeight": 9691815
+  "url": "https://stxer.xyz/simulations/mainnet/f5ca208650833e539892eee51d3bb58d",
+  "parentHeight": 9693726
 }
