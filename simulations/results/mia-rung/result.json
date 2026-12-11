@@ -218,7 +218,7 @@
     },
     {
       "label": "CCIP-028 executed",
-      "actual": "(some u265038)",
+      "actual": "(some u265040)",
       "pass": true
     },
     {
@@ -437,11 +437,26 @@
       "pass": true
     },
     {
-      "label": "C cancels bundler offer",
+      "label": "fuel that leaves ~5k MIA of the bundler offer",
       "actual": "(ok true)",
+      "pass": true
+    },
+    {
+      "label": "cross partially fills the bundler offer",
+      "actual": "(ok (tuple (acquired u995489598480) (spent u2033277550)))",
+      "pass": true
+    },
+    {
+      "label": "leftover under 10k is not kept in the book",
+      "actual": "none",
+      "pass": true
+    },
+    {
+      "label": "C got exactly the unbought MIA back (< 10k)",
+      "actual": "4510401520",
       "pass": true
     }
   ],
-  "url": "https://stxer.xyz/simulations/mainnet/c3d9949ee8884dcaf9251e1d2d1dff8d",
-  "parentHeight": 9698705
+  "url": "https://stxer.xyz/simulations/mainnet/1c81490c858a3ea354f0ce229245741f",
+  "parentHeight": 9699047
 }

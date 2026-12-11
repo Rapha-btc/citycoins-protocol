@@ -368,6 +368,7 @@
             spent: u0,
             acquired: u0,
             kept: (list),
+            dust: none,
           })
         )))
         (acquired (get acquired res))
@@ -375,6 +376,15 @@
       )
       (asserts! (> acquired u0) ERR_NO_FILL)
       (var-set offer-book (get kept res))
+      ;; a partial fill leaving under 10k MIA is refunded, not kept as dust
+      (match (get dust res)
+        d (try! (as-contract? ((with-ft MIA_TOKEN_V2 "miamicoin" (get amount d)))
+          (try! (contract-call? MIA_TOKEN_V2 transfer (get amount d) current-contract
+            (get owner d) none
+          ))
+        ))
+        true
+      )
       ;; permanently out of supply - this is the whole point
       (try! (as-contract? ((with-ft MIA_TOKEN_V2 "miamicoin" acquired))
         (try! (contract-call? MIA_TOKEN_V2 burn acquired current-contract))
@@ -643,6 +653,10 @@
         amount: uint,
         ustx: uint,
       }),
+      dust: (optional {
+        owner: principal,
+        amount: uint,
+      }),
     })
   )
   (let (
@@ -667,17 +681,30 @@
           (if (> taken u0)
             (begin
               (unwrap-panic (stx-transfer? remaining current-contract (get owner entry)))
-              (merge acc {
-                remaining: u0,
-                spent: (+ (get spent acc) remaining),
-                acquired: (+ (get acquired acc) taken),
-                kept: (push-rec (get kept acc)
-                  (merge entry {
-                    amount: (- amount taken),
-                    ustx: (- ask remaining),
+              (let ((left (- amount taken)))
+                (if (< left RUNG_MIN_DEPOSIT)
+                  (merge acc {
+                    remaining: u0,
+                    spent: (+ (get spent acc) remaining),
+                    acquired: (+ (get acquired acc) taken),
+                    dust: (some {
+                      owner: (get owner entry),
+                      amount: left,
+                    }),
                   })
-                ),
-              })
+                  (merge acc {
+                    remaining: u0,
+                    spent: (+ (get spent acc) remaining),
+                    acquired: (+ (get acquired acc) taken),
+                    kept: (push-rec (get kept acc)
+                      (merge entry {
+                        amount: left,
+                        ustx: (- ask remaining),
+                      })
+                    ),
+                  })
+                )
+              )
             )
             (merge acc { kept: (push-rec (get kept acc) entry) })
           )

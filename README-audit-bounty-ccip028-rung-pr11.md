@@ -13,7 +13,7 @@ to `feat/ccip028-rung` `ef68d0a` in this repo.
 |---|---|---|---|---|
 | 1 | Medium | 1 uMIA donated to a full 10M rung blocks its push at activation | `mxigbd7rfefa6794447f` | fixed in the previous bounty (`8ac5825`) |
 | 2 | Low | a full rung cannot be repriced after `update-par` | Violet Jaguar `mxigdbi9a68263deac36` | fixed |
-| 3 | Low | dust partial-fill remainder breaks book order; full-book check compares the wrong "worst" | `mxik43o1aa5f0842160c` | pending |
+| 3 | Low | dust partial-fill remainder breaks book order; full-book check compares the wrong "worst" | `mxik43o1aa5f0842160c` | fixed |
 | 4 | Info | old ccd015 + old proposal (1/3 signals) live at SP287; deploy check does not map the 10 rung names | apeir `mxigby4e557993343965` | pending |
 | 5 | Info | rungs emit no print events | `mxilzdbz14faf3880b60` | pending |
 
@@ -42,3 +42,19 @@ is held but the rung has an offer; `push-to-market` then calls
 current par without adding MIA. stxer fork 88/88
 (https://stxer.xyz/simulations/mainnet/c3d9949ee8884dcaf9251e1d2d1dff8d); par
 does not move in the sim, so it proves the path runs, not a price change.
+
+## 3. Dust partial-fill leftover breaks book order
+
+**Finding.** A partial fill rounds the MIA bought down and pays all remaining
+STX, so the leftover's price per MIA drops a hair. It goes back at the old
+offer's place in the book; when tiny, it can be cheaper than offers before it,
+and the full-book check (last regular offer = worst) can then reject a better
+seller with `ERR_BOOK_FULL`.
+
+**Decision: fixed, our way (not the submitter's re-sort).** In `settle-step`, a
+partial fill that leaves under 10k MIA (`RUNG_MIN_DEPOSIT`) records the leftover
+as `dust {owner, amount}` instead of keeping it; `cross-book` sends that MIA
+back to the seller after the burn. Leftovers of 10k MIA or more stay in the
+book, where rounding moves the price by under 1e-10. stxer fork 91/91: a 1M
+offer partly filled leaves 4,510 MIA, the offer is gone and the seller gets
+exactly the unbought MIA back.

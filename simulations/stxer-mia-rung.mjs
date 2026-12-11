@@ -158,7 +158,16 @@ async function main() {
     check(`${n} offer gone`, await offer(r), 'none');
   }
   check('A+B MIA = start - burned + 1 uMIA donation', (await mia(A)) + (await mia(B)), function n(v) { const e = a0 + b0 + 1n - (7000000n * M - left); return v <= e && v >= e - 5n; });
-  await call('C cancels bundler offer', C, BOOK, 'cancel-offer');
+  // partial fill leaving under 10k MIA: the rest is refunded, not kept as dust
+  const parAsk = 1000000n * M * par / PS;
+  const fuel = parAsk - parAsk * 5000n / 1000000n; // leaves ~5k MIA unbought
+  await call('fuel that leaves ~5k MIA of the bundler offer', FUNDER, SEND, 'send', [Cl.uint(fuel), p(BOOK)]);
+  await advance(2);
+  const cM1 = await mia(C);
+  const crossed = await call('cross partially fills the bundler offer', C, BOOK, 'cross-book');
+  const bought = field(crossed, 'acquired');
+  check('leftover under 10k is not kept in the book', await offer(C), 'none');
+  check('C got exactly the unbought MIA back (< 10k)', (await mia(C)) - cM1, function n(d) { return d === 1000000n * M - bought && d < 10000n * M; });
   report.status = 'passed'; save();
   console.log(`PASS ${report.checks.length}/${report.checks.length} ${report.url}`);
 }
