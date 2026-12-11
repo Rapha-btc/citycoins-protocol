@@ -110,19 +110,35 @@
   )
   (let ((target (get rung entry)))
     (try! acc)
-    (contract-call? target deposit (get amount entry))
+    (ok (get amount (try! (contract-call? target deposit (get amount entry)))))
   )
 )
 
 (define-private (claim-one
     (target <rung-trait>)
-    (acc (response uint uint))
+    (acc (response {
+      stx: uint,
+      mia: uint,
+    }
+      uint
+    ))
   )
-  (ok (+ (try! acc) (try! (contract-call? target claim))))
+  (let (
+      (sum (try! acc))
+      (out (try! (contract-call? target claim)))
+    )
+    (ok {
+      stx: (+ (get stx sum) (get stx out)),
+      mia: (+ (get mia sum) (get mia out)),
+    })
+  )
 )
 
-(define-private (leave-one
-    (target <rung-trait>)
+(define-private (withdraw-one
+    (entry {
+      rung: <rung-trait>,
+      amount: uint,
+    })
     (acc (response {
       mia: uint,
       stx: uint,
@@ -131,8 +147,9 @@
     ))
   )
   (let (
+      (target (get rung entry))
       (sum (try! acc))
-      (out (try! (contract-call? target leave)))
+      (out (try! (contract-call? target withdraw (get amount entry))))
     )
     (ok {
       mia: (+ (get mia sum) (get mia out)),
@@ -141,11 +158,11 @@
   )
 )
 
-(define-private (place-one
+(define-private (push-one
     (target <rung-trait>)
     (acc uint)
   )
-  (if (is-ok (contract-call? target place))
+  (if (is-ok (contract-call? target push))
     (+ acc u1)
     acc
   )
@@ -178,14 +195,22 @@
 (define-public (claim (rungs (list 10 <rung-trait>)))
   (begin
     (try! (check-rungs rungs))
-    (fold claim-one rungs (ok u0))
+    (fold claim-one rungs
+      (ok {
+        stx: u0,
+        mia: u0,
+      })
+    )
   )
 )
 
-(define-public (leave (rungs (list 10 <rung-trait>)))
+(define-public (withdraw (allocations (list 10 {
+  rung: <rung-trait>,
+  amount: uint,
+})))
   (begin
-    (try! (check-rungs rungs))
-    (fold leave-one rungs
+    (try! (check-rungs (map rung-of allocations)))
+    (fold withdraw-one allocations
       (ok {
         mia: u0,
         stx: u0,
@@ -194,9 +219,9 @@
   )
 )
 
-(define-public (place (rungs (list 10 <rung-trait>)))
+(define-public (push (rungs (list 10 <rung-trait>)))
   (begin
     (try! (check-rungs rungs))
-    (ok (fold place-one rungs u0))
+    (ok (fold push-one rungs u0))
   )
 )
