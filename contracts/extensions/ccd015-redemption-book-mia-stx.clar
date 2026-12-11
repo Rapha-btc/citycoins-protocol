@@ -59,7 +59,7 @@
 
 (define-constant MICRO_CITYCOINS (pow u10 u6)) ;; MIA v2 carries 6 decimals
 (define-constant ONE_MILLION_MIA (* u1000000 MICRO_CITYCOINS))
-(define-constant MAX_OFFERS u50)
+(define-constant MAX_OPEN_OFFERS u40)
 (define-constant MAX_ASK u1000000000000000)
 ;; per-offer ceiling (change-offer too): no seller soaks the budget every round
 (define-constant MAX_PER_TRANSACTION (* u10000000 MICRO_CITYCOINS)) ;; 10M MIA
@@ -226,11 +226,9 @@
     (asserts! (is-eq (len (filter is-target-owner book)) u0) ERR_HAS_OFFER)
     (try! (contract-call? MIA_TOKEN_V2 transfer amount owner current-contract none))
     (let (
-        (base (if (is-eq (len book) MAX_OFFERS)
-          (let (
-              (open (filter not-rung-offer book))
-              (worst (unwrap-panic (element-at? open (- (len open) u1))))
-            )
+        (open (filter not-rung-offer book))
+        (base (if (and (not (is-rung owner)) (is-eq (len open) MAX_OPEN_OFFERS))
+          (let ((worst (unwrap-panic (element-at? open (- (len open) u1)))))
             ;; a full book only accepts a strictly better price, evicting the worst
             (asserts!
               (< (* ask-ustx (get amount worst)) (* (get ustx worst) amount))
