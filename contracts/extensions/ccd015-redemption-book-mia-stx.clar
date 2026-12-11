@@ -46,16 +46,16 @@
 (define-constant CROSS_DELAY u1008)
 (define-constant RUNG_MIN_DEPOSIT u10000000000)
 (define-constant RUNGS (list
-  .mia-rung-0250
-  .mia-rung-0500
-  .mia-rung-0750
-  .mia-rung-1000
-  .mia-rung-1500
-  .mia-rung-2000
-  .mia-rung-2500
-  .mia-rung-3000
-  .mia-rung-3500
-  .mia-rung-3750
+  .mia-rung-250-v1
+  .mia-rung-500-v1
+  .mia-rung-750-v1
+  .mia-rung-1000-v1
+  .mia-rung-1500-v1
+  .mia-rung-2000-v1
+  .mia-rung-2500-v1
+  .mia-rung-3000-v1
+  .mia-rung-3500-v1
+  .mia-rung-3750-v1
 ))
 
 (define-constant MICRO_CITYCOINS (pow u10 u6)) ;; MIA v2 carries 6 decimals
