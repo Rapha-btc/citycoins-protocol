@@ -11,6 +11,8 @@
 (define-constant RESCALE u1000)
 (define-constant MAX_SCALE_STEPS u3)
 (define-constant ERR_TOO_MANY_SHARES (err u7016))
+(define-constant ERR_CAP (err u7017))
+(define-constant MAX_MIA u10000000000000)
 
 (define-constant SOLD_OUT_DUST u10)
 
@@ -348,6 +350,7 @@
     (asserts! (var-get initialized) ERR_NOT_INITIALIZED)
     (asserts! (>= amount MIN_DEPOSIT) ERR_TOO_SMALL)
     (try! (sync))
+    (asserts! (<= (+ amount (var-get held-sats) (market-size)) MAX_MIA) ERR_CAP)
     (let ((paid (try! (settle-proceeds member))))
       (try! (contract-call? MIA transfer amount member current-contract none))
       (let (
