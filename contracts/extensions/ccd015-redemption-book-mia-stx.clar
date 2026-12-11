@@ -42,6 +42,8 @@
 (define-constant ERR_PAR_CALCULATION (err u15012))
 (define-constant ERR_CROSS_COOLDOWN (err u15013))
 (define-constant CROSS_COOLDOWN u2)
+(define-constant ERR_CROSS_NOT_OPEN (err u15014))
+(define-constant CROSS_DELAY u1008)
 
 (define-constant MICRO_CITYCOINS (pow u10 u6)) ;; MIA v2 carries 6 decimals
 (define-constant ONE_MILLION_MIA (* u1000000 MICRO_CITYCOINS))
@@ -81,6 +83,7 @@
 (define-data-var total-burned-mia uint u0)
 (define-data-var total-spent-ustx uint u0)
 (define-data-var last-cross-burn uint u0)
+(define-data-var cross-opens-at uint u0)
 
 ;; PUBLIC FUNCTIONS
 
@@ -153,6 +156,9 @@
     (try! (is-dao-or-extension))
     (asserts! (> snapshot u0) ERR_PAR_CALCULATION)
     (var-set par-scaled snapshot)
+    (and (is-eq (var-get cross-opens-at) u0)
+      (var-set cross-opens-at (+ burn-block-height CROSS_DELAY))
+    )
     (ok (print {
       notification: "update-par",
       payload: {
@@ -304,6 +310,7 @@
     (asserts! (not (var-get paused)) ERR_PAUSED)
     (asserts! (> budget u0) ERR_NO_BUDGET)
     (asserts! (> (var-get par-scaled) u0) ERR_PAR_NOT_SET)
+    (asserts! (>= burn-block-height (var-get cross-opens-at)) ERR_CROSS_NOT_OPEN)
     (asserts! (>= burn-block-height (+ (var-get last-cross-burn) CROSS_COOLDOWN))
       ERR_CROSS_COOLDOWN
     )
