@@ -1,14 +1,27 @@
 (define-trait rung-trait (
   (deposit
     (uint)
-    (response uint uint)
+    (response {
+      amount: uint,
+      shares: uint,
+      epoch: uint,
+      stx-paid: uint,
+      mia-paid: uint,
+    }
+      uint
+    )
   )
   (claim
     ()
-    (response uint uint)
+    (response {
+      stx: uint,
+      mia: uint,
+    }
+      uint
+    )
   )
-  (leave
-    ()
+  (withdraw
+    (uint)
     (response {
       mia: uint,
       stx: uint,
@@ -16,9 +29,9 @@
       uint
     )
   )
-  (place
+  (push
     ()
-    (response uint uint)
+    (response bool uint)
   )
 ))
 
