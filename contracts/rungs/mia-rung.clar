@@ -1,4 +1,3 @@
-(define-constant ERR_NOT_AUTHORIZED (err u7001))
 (define-constant ERR_ALREADY_INITIALIZED (err u7002))
 (define-constant ERR_NOT_INITIALIZED (err u7003))
 (define-constant ERR_ZERO_AMOUNT (err u7004))
@@ -12,19 +11,16 @@
 (define-constant RESCALE u1000)
 (define-constant MAX_SCALE_STEPS u3)
 (define-constant ERR_UPDATE_REQUIRED (err u7012))
-(define-constant ERR_PUSH_PAUSED (err u7014))
 (define-constant ERR_ESCROW_COOLDOWN (err u7015))
 (define-constant ERR_TOO_MANY_SHARES (err u7016))
 
 (define-constant SOLD_OUT_DUST u10)
 
 (define-constant MARKET 'SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.markets-sbtc-stx-jing-v6-5)
-(define-constant LADDER 'SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.jing-ladder-v1)
 (define-constant SBTC 'SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token)
 (define-constant SBTC_NAME "sbtc-token")
-(define-constant SIDE "buy-band")
-(define-constant NAME_PREFIX "jing-buy-stx-")
-(define-constant NAME_SUFFIX "-v2")
+(define-constant NAME_PREFIX "mia-rung-")
+(define-constant NAME_SUFFIX "-v1")
 (define-constant BPS_PRECISION u10000)
 (define-constant PRICE_NUMERATOR u1000000000000000000)
 
@@ -91,7 +87,6 @@
 (define-data-var stx-accounted uint u0)
 (define-data-var current-proceeds uint u0)
 (define-data-var proceeds-carry uint u0)
-(define-data-var push-paused bool false)
 (define-data-var escrow-cancelled-at uint u0)
 
 (define-map positions
@@ -308,44 +303,13 @@
   (/ (* (var-get total-shares) (var-get unfilled-index)) SCALE)
 )
 
-(define-public (initialize
-    (bps uint)
-    (seat bool)
-  )
+(define-public (initialize (bps uint))
   (begin
-    (asserts! (is-eq tx-sender (contract-call? LADDER get-owner))
-      ERR_NOT_AUTHORIZED
-    )
     (asserts! (not (var-get initialized)) ERR_ALREADY_INITIALIZED)
     (asserts! (< bps BPS_PRECISION) ERR_BAD_SPREAD)
     (asserts! (is-eq (own-name) (expected-name bps)) ERR_BAD_NAME)
     (var-set spread-bps bps)
     (var-set initialized true)
-    (if seat
-      (begin
-        (try! (contract-call? LADDER register SIDE bps u0))
-        (try! (contract-call? MARKET sync-seat current-contract))
-        true
-      )
-      (begin
-        (try! (contract-call? LADDER register-unseated SIDE bps u0))
-        true
-      )
-    )
-    (ok true)
-  )
-)
-
-(define-public (set-push-paused (paused bool))
-  (begin
-    (asserts! (is-eq tx-sender (contract-call? LADDER get-owner))
-      ERR_NOT_AUTHORIZED
-    )
-    (var-set push-paused paused)
-    (print {
-      event: "rung-push-paused",
-      paused: paused,
-    })
     (ok true)
   )
 )
@@ -399,9 +363,6 @@
               (var-set total-shares (/ shares RESCALE))
               (var-set scale next)
               (map-set scale-start next new-proceeds)
-              (is-ok (contract-call? LADDER log-rescale (var-get epoch) next
-                new-proceeds (var-get unfilled-index) (var-get total-shares)
-              ))
             )
             (begin
               (var-set unfilled-index new-index)
@@ -452,9 +413,6 @@
         (var-set proceeds-carry u0)
         (var-set total-shares (+ (var-get total-shares) shares))
         (and joining (var-set members (+ (var-get members) u1)))
-        (is-ok (contract-call? LADDER log-deposit member amount shares epo
-          (is-eq (var-get held-sats) u0) (var-get held-sats)
-        ))
         (ok {
           amount: amount,
           shares: shares,
@@ -483,9 +441,6 @@
         (var-set held-sats u0)
         true
       )
-      (is-ok (contract-call? LADDER log-push tx-sender to-push pushed
-        (var-get held-sats)
-      ))
       (ok pushed)
     )
   )
@@ -556,15 +511,11 @@
             (let ((final-proceeds (var-get proceeds-index)))
               (map-set epoch-final-proceeds epo final-proceeds)
               (map-set epoch-final-scale epo (var-get scale))
-              (is-ok (contract-call? LADDER log-epoch-closed epo final-proceeds))
               (var-set epoch (+ epo u1))
               (var-set total-shares u0)
               (var-set unfilled-index SCALE)
             )
           )
-          (is-ok (contract-call? LADDER log-withdraw member take shares-out epo
-            (var-get held-sats)
-          ))
           (ok {
             sbtc: take,
             stx: (get stx paid),
@@ -631,7 +582,6 @@
       })
       (var-set current-proceeds u0)
       (var-set proceeds-carry u0)
-      (is-ok (contract-call? LADDER log-epoch-closed epo final-proceeds))
       (var-set epoch (+ epo u1))
       (var-set total-shares u0)
       (var-set members u0)
@@ -722,10 +672,6 @@
         )
         (map-delete positions who)
       )
-      (and
-        (or (> owed u0) (> back u0))
-        (is-ok (contract-call? LADDER log-payout who owed back pos-epoch))
-      )
       (ok {
         stx: owed,
         sbtc: back,
@@ -740,7 +686,6 @@
 
 (define-private (push-to-market (to-push uint))
   (let ((g (current-floor)))
-    (asserts! (not (var-get push-paused)) ERR_PUSH_PAUSED)
     (asserts! (>= stacks-block-time (+ (var-get escrow-cancelled-at) u86400))
       ERR_ESCROW_COOLDOWN
     )
