@@ -44,6 +44,18 @@
 (define-constant CROSS_COOLDOWN u2)
 (define-constant ERR_CROSS_NOT_OPEN (err u15014))
 (define-constant CROSS_DELAY u1008)
+(define-constant RUNGS (list
+  .mia-rung-0250
+  .mia-rung-0500
+  .mia-rung-0750
+  .mia-rung-1000
+  .mia-rung-1500
+  .mia-rung-2000
+  .mia-rung-2500
+  .mia-rung-3000
+  .mia-rung-3500
+  .mia-rung-3750
+))
 
 (define-constant MICRO_CITYCOINS (pow u10 u6)) ;; MIA v2 carries 6 decimals
 (define-constant ONE_MILLION_MIA (* u1000000 MICRO_CITYCOINS))
@@ -86,6 +98,18 @@
 (define-data-var cross-opens-at uint u0)
 
 ;; PUBLIC FUNCTIONS
+
+(define-read-only (is-rung (who principal))
+  (is-some (index-of? RUNGS who))
+)
+
+(define-private (not-rung-offer (rec {
+  owner: principal,
+  amount: uint,
+  ustx: uint,
+}))
+  (not (is-rung (get owner rec)))
+)
 
 (define-public (is-dao-or-extension)
   (ok (asserts!
@@ -196,7 +220,10 @@
     (try! (contract-call? MIA_TOKEN_V2 transfer amount owner current-contract none))
     (let (
         (base (if (is-eq (len book) MAX_OFFERS)
-          (let ((worst (unwrap-panic (element-at? book (- (len book) u1)))))
+          (let (
+              (open (filter not-rung-offer book))
+              (worst (unwrap-panic (element-at? open (- (len open) u1))))
+            )
             ;; a full book only accepts a strictly better price, evicting the worst
             (asserts!
               (< (* ask-ustx (get amount worst)) (* (get ustx worst) amount))
