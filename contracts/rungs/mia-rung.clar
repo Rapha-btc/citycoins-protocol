@@ -1,23 +1,30 @@
+(define-constant ERR_NOT_AUTHORIZED (err u7001))
+(define-constant ERR_ALREADY_INITIALIZED (err u7002))
+(define-constant ERR_NOT_INITIALIZED (err u7003))
 (define-constant ERR_ZERO_AMOUNT (err u7004))
 (define-constant ERR_TOO_SMALL (err u7005))
 (define-constant ERR_NO_POSITION (err u7006))
 (define-constant ERR_INSUFFICIENT (err u7007))
 (define-constant ERR_ZERO_PRICE (err u7008))
+(define-constant ERR_BAD_SPREAD (err u7010))
+(define-constant ERR_BAD_NAME (err u7009))
 (define-constant MINT_FLOOR u1000000000)
 (define-constant RESCALE u1000)
 (define-constant MAX_SCALE_STEPS u3)
 (define-constant ERR_UPDATE_REQUIRED (err u7012))
+(define-constant ERR_PUSH_PAUSED (err u7014))
 (define-constant ERR_ESCROW_COOLDOWN (err u7015))
 (define-constant ERR_TOO_MANY_SHARES (err u7016))
 
-(define-constant SOLD_OUT_DUST u10000)
+(define-constant SOLD_OUT_DUST u10)
 
 (define-constant MARKET 'SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.markets-sbtc-stx-jing-v6-5)
+(define-constant LADDER 'SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.jing-ladder-v1)
 (define-constant SBTC 'SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token)
 (define-constant SBTC_NAME "sbtc-token")
-(define-constant WSTX 'SM1793C4R5PZ4NS4VQ4WMP7SKKYVH8JZEWSZ9HCCR.token-stx-v-1-2)
-(define-constant WSTX_NAME "wstx")
-(define-constant DISCOUNT_BPS u50)
+(define-constant SIDE "buy-band")
+(define-constant NAME_PREFIX "jing-buy-stx-")
+(define-constant NAME_SUFFIX "-v2")
 (define-constant BPS_PRECISION u10000)
 (define-constant PRICE_NUMERATOR u1000000000000000000)
 
@@ -33,20 +40,22 @@
   )
 )
 
-(define-read-only (current-cap)
-  (* (miner-mid) u2)
+(define-read-only (current-floor)
+  (/ (miner-mid) u2)
 )
 
 (define-read-only (min-market)
-  (get min-token-y
+  (get min-token-x
     (contract-call?
       'SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.markets-sbtc-stx-jing-v6-5
       get-min-deposits
     ))
 )
-(define-constant MIN_DEPOSIT u100000)
+(define-constant MIN_DEPOSIT u100)
 
-(define-data-var cap uint u0)
+(define-data-var initialized bool false)
+(define-data-var spread-bps uint u0)
+(define-data-var floor uint u0)
 (define-data-var total-shares uint u0)
 (define-data-var members uint u0)
 (define-data-var scale uint u0)
@@ -73,15 +82,16 @@
 )
 (define-data-var unfilled-index uint SCALE)
 (define-data-var proceeds-index uint u0)
-(define-data-var held-ustx uint u0)
-(define-data-var reserved-ustx uint u0)
+(define-data-var held-sats uint u0)
+(define-data-var reserved-sats uint u0)
 (define-map epoch-final-unfilled
   uint
   uint
 )
-(define-data-var sats-accounted uint u0)
+(define-data-var stx-accounted uint u0)
 (define-data-var current-proceeds uint u0)
 (define-data-var proceeds-carry uint u0)
+(define-data-var push-paused bool false)
 (define-data-var escrow-cancelled-at uint u0)
 
 (define-map positions
@@ -95,26 +105,26 @@
 )
 
 (define-read-only (get-spread-bps)
-  DISCOUNT_BPS
+  (var-get spread-bps)
 )
 
-(define-read-only (get-cap)
-  (var-get cap)
+(define-read-only (get-floor)
+  (var-get floor)
 )
 
 (define-read-only (get-state)
   {
-    spread-bps: DISCOUNT_BPS,
-    cap: (var-get cap),
+    spread-bps: (var-get spread-bps),
+    floor: (var-get floor),
     epoch: (var-get epoch),
     total-shares: (var-get total-shares),
     members: (var-get members),
     scale: (var-get scale),
     unfilled-index: (var-get unfilled-index),
     proceeds-index: (var-get proceeds-index),
-    held-ustx: (var-get held-ustx),
+    held-sats: (var-get held-sats),
     resting: (market-size),
-    pooled: (pooled-stx),
+    pooled: (pooled-sbtc),
   }
 )
 
@@ -131,7 +141,7 @@
         ))
         (sh (carried stored from to))
         (input (if (and current (is-eq (var-get members) u1))
-          (+ (market-size) (var-get held-ustx))
+          (+ (market-size) (var-get held-sats))
           (/
             (* sh
               (if current
@@ -151,14 +161,14 @@
       )
       {
         shares: sh,
-        stx: (get input payout),
-        sbtc: (get proceeds payout),
+        sbtc: (get input payout),
+        stx: (get proceeds payout),
       }
     )
     {
       shares: u0,
-      stx: u0,
       sbtc: u0,
+      stx: u0,
     }
   )
 )
@@ -274,7 +284,7 @@
   (+
     (contract-call?
       'SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.markets-sbtc-stx-jing-v6-5
-      get-token-y-deposit
+      get-token-x-deposit
       (contract-call?
         'SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.markets-sbtc-stx-jing-v6-5
         get-current-cycle
@@ -283,19 +293,61 @@
     )
     (contract-call?
       'SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.markets-sbtc-stx-jing-v6-5
-      get-token-y-parked current-contract
+      get-token-x-parked current-contract
     )
     (default-to u0
       (get amount
         (contract-call?
           'SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.markets-sbtc-stx-jing-v6-5
-          get-token-y-pending-deposit current-contract
+          get-token-x-pending-deposit current-contract
         ))
     ))
 )
 
-(define-read-only (pooled-stx)
+(define-read-only (pooled-sbtc)
   (/ (* (var-get total-shares) (var-get unfilled-index)) SCALE)
+)
+
+(define-public (initialize
+    (bps uint)
+    (seat bool)
+  )
+  (begin
+    (asserts! (is-eq tx-sender (contract-call? LADDER get-owner))
+      ERR_NOT_AUTHORIZED
+    )
+    (asserts! (not (var-get initialized)) ERR_ALREADY_INITIALIZED)
+    (asserts! (< bps BPS_PRECISION) ERR_BAD_SPREAD)
+    (asserts! (is-eq (own-name) (expected-name bps)) ERR_BAD_NAME)
+    (var-set spread-bps bps)
+    (var-set initialized true)
+    (if seat
+      (begin
+        (try! (contract-call? LADDER register SIDE bps u0))
+        (try! (contract-call? MARKET sync-seat current-contract))
+        true
+      )
+      (begin
+        (try! (contract-call? LADDER register-unseated SIDE bps u0))
+        true
+      )
+    )
+    (ok true)
+  )
+)
+
+(define-public (set-push-paused (paused bool))
+  (begin
+    (asserts! (is-eq tx-sender (contract-call? LADDER get-owner))
+      ERR_NOT_AUTHORIZED
+    )
+    (var-set push-paused paused)
+    (print {
+      event: "rung-push-paused",
+      paused: paused,
+    })
+    (ok true)
+  )
 )
 
 (define-private (sub0
@@ -311,13 +363,16 @@
 (define-public (sync)
   (let (
       (shares (var-get total-shares))
-      (local (sub0 (stx-get-balance current-contract) (var-get reserved-ustx)))
+      (local (sub0 (unwrap-panic (contract-call? SBTC get-balance current-contract))
+        (var-get reserved-sats)
+      ))
       (actual (+ (market-size) local))
-      (recorded (pooled-stx))
-      (sbtc-now (unwrap-panic (contract-call? SBTC get-balance current-contract)))
-      (gained (sub0 sbtc-now (var-get sats-accounted)))
+      (recorded (pooled-sbtc))
+      (stx-now (stx-get-balance current-contract))
+      (gained (sub0 stx-now (var-get stx-accounted)))
     )
-    (var-set held-ustx local)
+    (asserts! (var-get initialized) ERR_NOT_INITIALIZED)
+    (var-set held-sats local)
     (if (is-eq shares u0)
       (ok true)
       (let (
@@ -329,7 +384,7 @@
           (new-proceeds (+ (var-get proceeds-index) (/ scaled shares)))
         )
         (var-set proceeds-index new-proceeds)
-        (var-set sats-accounted sbtc-now)
+        (var-set stx-accounted stx-now)
         (var-set current-proceeds (+ (var-get current-proceeds) gained))
         (var-set proceeds-carry (mod scaled shares))
         (if (or (< actual SOLD_OUT_DUST) (< new-index (/ MINT_FLOOR RESCALE)))
@@ -344,6 +399,9 @@
               (var-set total-shares (/ shares RESCALE))
               (var-set scale next)
               (map-set scale-start next new-proceeds)
+              (is-ok (contract-call? LADDER log-rescale (var-get epoch) next
+                new-proceeds (var-get unfilled-index) (var-get total-shares)
+              ))
             )
             (begin
               (var-set unfilled-index new-index)
@@ -359,14 +417,15 @@
 
 (define-public (deposit (amount uint))
   (let ((member tx-sender))
+    (asserts! (var-get initialized) ERR_NOT_INITIALIZED)
     (asserts! (>= amount MIN_DEPOSIT) ERR_TOO_SMALL)
     (try! (sync))
     (let ((paid (try! (settle-proceeds member))))
-      (try! (stx-transfer? amount member current-contract))
+      (try! (contract-call? SBTC transfer amount member current-contract none))
       (let (
-          (to-push (+ amount (var-get held-ustx)))
+          (to-push (+ amount (var-get held-sats)))
           (orphan (if (is-eq (var-get total-shares) u0)
-            (+ (market-size) (var-get held-ustx))
+            (+ (market-size) (var-get held-sats))
             u0
           ))
           (shares (/ (* (+ amount orphan) SCALE) (var-get unfilled-index)))
@@ -381,8 +440,8 @@
             (>= (+ to-push (market-size)) (min-market))
             (is-ok (push-to-market to-push))
           )
-          (var-set held-ustx u0)
-          (var-set held-ustx to-push)
+          (var-set held-sats u0)
+          (var-set held-sats to-push)
         )
         (map-set positions member {
           epoch: epo,
@@ -393,6 +452,9 @@
         (var-set proceeds-carry u0)
         (var-set total-shares (+ (var-get total-shares) shares))
         (and joining (var-set members (+ (var-get members) u1)))
+        (is-ok (contract-call? LADDER log-deposit member amount shares epo
+          (is-eq (var-get held-sats) u0) (var-get held-sats)
+        ))
         (ok {
           amount: amount,
           shares: shares,
@@ -407,9 +469,10 @@
 
 (define-public (push)
   (begin
+    (asserts! (var-get initialized) ERR_NOT_INITIALIZED)
     (try! (sync))
     (let (
-        (to-push (var-get held-ustx))
+        (to-push (var-get held-sats))
         (pushed (and
           (> to-push u0)
           (>= (+ to-push (market-size)) (min-market))
@@ -417,9 +480,12 @@
         ))
       )
       (if pushed
-        (var-set held-ustx u0)
+        (var-set held-sats u0)
         true
       )
+      (is-ok (contract-call? LADDER log-push tx-sender to-push pushed
+        (var-get held-sats)
+      ))
       (ok pushed)
     )
   )
@@ -453,7 +519,7 @@
               partial
             ))
             (take (if (and full (is-eq (var-get members) u1))
-              (+ (market-size) (var-get held-ustx))
+              (+ (market-size) (var-get held-sats))
               (if full
                 mine
                 amount
@@ -465,11 +531,11 @@
             (> take u0)
             (begin
               (try! (escrow-for take update))
-              (try! (pull-to-held-ustx take))
-              (try! (as-contract? ((with-stx take))
-                (try! (stx-transfer? take current-contract member))
+              (try! (pull-to-held-sats take))
+              (try! (as-contract? ((with-ft SBTC SBTC_NAME take))
+                (try! (contract-call? SBTC transfer take current-contract member none))
               ))
-              (var-set held-ustx (- (var-get held-ustx) take))
+              (var-set held-sats (- (var-get held-sats) take))
               true
             )
           )
@@ -490,14 +556,18 @@
             (let ((final-proceeds (var-get proceeds-index)))
               (map-set epoch-final-proceeds epo final-proceeds)
               (map-set epoch-final-scale epo (var-get scale))
+              (is-ok (contract-call? LADDER log-epoch-closed epo final-proceeds))
               (var-set epoch (+ epo u1))
               (var-set total-shares u0)
               (var-set unfilled-index SCALE)
             )
           )
+          (is-ok (contract-call? LADDER log-withdraw member take shares-out epo
+            (var-get held-sats)
+          ))
           (ok {
-            stx: take,
-            sbtc: (get sbtc paid),
+            sbtc: take,
+            stx: (get stx paid),
           })
         )
       )
@@ -511,6 +581,14 @@
     (try! (sync))
     (settle-proceeds tx-sender)
   )
+)
+
+(define-private (own-name)
+  (default-to "" (get name (unwrap-panic (principal-destruct? current-contract))))
+)
+
+(define-private (expected-name (bps uint))
+  (concat (concat NAME_PREFIX (int-to-ascii bps)) NAME_SUFFIX)
 )
 
 (define-private (position-of (who principal))
@@ -529,21 +607,23 @@
     (if (> (market-size) u0)
       (begin
         (try! (as-contract? ()
-          (try! (contract-call? MARKET cancel-token-y-deposit WSTX WSTX_NAME))
+          (try! (contract-call? MARKET cancel-token-x-deposit SBTC SBTC_NAME))
         ))
         true
       )
       true
     )
     (let (
-        (free (sub0 (stx-get-balance current-contract) (var-get reserved-ustx)))
+        (free (sub0 (unwrap-panic (contract-call? SBTC get-balance current-contract))
+          (var-get reserved-sats)
+        ))
         (final-proceeds (var-get proceeds-index))
       )
       (map-set epoch-final-proceeds epo final-proceeds)
       (map-set epoch-final-unfilled epo (var-get unfilled-index))
       (map-set epoch-final-scale epo (var-get scale))
-      (var-set reserved-ustx (+ (var-get reserved-ustx) free))
-      (var-set held-ustx u0)
+      (var-set reserved-sats (+ (var-get reserved-sats) free))
+      (var-set held-sats u0)
       (map-set epoch-reserve epo {
         left: (var-get members),
         reserve: free,
@@ -551,6 +631,7 @@
       })
       (var-set current-proceeds u0)
       (var-set proceeds-carry u0)
+      (is-ok (contract-call? LADDER log-epoch-closed epo final-proceeds))
       (var-set epoch (+ epo u1))
       (var-set total-shares u0)
       (var-set members u0)
@@ -612,11 +693,11 @@
       )
       (and
         (> owed u0)
-        (try! (as-contract? ((with-ft SBTC SBTC_NAME owed))
-          (try! (contract-call? SBTC transfer owed current-contract who none))
+        (try! (as-contract? ((with-stx owed))
+          (try! (stx-transfer? owed current-contract who))
         ))
       )
-      (var-set sats-accounted (- (var-get sats-accounted) owed))
+      (var-set stx-accounted (- (var-get stx-accounted) owed))
       (and current (var-set current-proceeds (- (var-get current-proceeds) owed)))
       (and
         current
@@ -625,11 +706,11 @@
       )
       (and
         (> back u0)
-        (try! (as-contract? ((with-stx back))
-          (try! (stx-transfer? back current-contract who))
+        (try! (as-contract? ((with-ft SBTC SBTC_NAME back))
+          (try! (contract-call? SBTC transfer back current-contract who none))
         ))
       )
-      (var-set reserved-ustx (- (var-get reserved-ustx) back))
+      (var-set reserved-sats (- (var-get reserved-sats) back))
       (and (not current) (count-reserve-claim pos-epoch back owed))
       (if current
         (map-set positions who
@@ -641,9 +722,13 @@
         )
         (map-delete positions who)
       )
+      (and
+        (or (> owed u0) (> back u0))
+        (is-ok (contract-call? LADDER log-payout who owed back pos-epoch))
+      )
       (ok {
-        sbtc: owed,
-        stx: back,
+        stx: owed,
+        sbtc: back,
       })
     )
     (ok {
@@ -654,43 +739,45 @@
 )
 
 (define-private (push-to-market (to-push uint))
-  (let ((g (current-cap)))
+  (let ((g (current-floor)))
+    (asserts! (not (var-get push-paused)) ERR_PUSH_PAUSED)
     (asserts! (>= stacks-block-time (+ (var-get escrow-cancelled-at) u86400))
       ERR_ESCROW_COOLDOWN
     )
     (asserts! (> g u0) ERR_ZERO_PRICE)
-    (var-set cap g)
-    (as-contract? ((with-stx to-push))
-      (try! (contract-call? MARKET deposit-token-y to-push g
-        (some DISCOUNT_BPS) WSTX WSTX_NAME
+    (var-set floor g)
+    (as-contract? ((with-ft SBTC SBTC_NAME to-push))
+      (try! (contract-call? MARKET deposit-token-x to-push g
+        (some (var-get spread-bps)) SBTC SBTC_NAME
       ))
     )
   )
 )
 
 (define-public (refresh-guard)
-  (let ((g (current-cap)))
+  (let ((g (current-floor)))
+    (asserts! (var-get initialized) ERR_NOT_INITIALIZED)
     (asserts! (> g u0) ERR_ZERO_PRICE)
-    (var-set cap g)
+    (var-set floor g)
     (as-contract? ()
-      (try! (contract-call? MARKET set-token-y-limit g (some DISCOUNT_BPS)))
+      (try! (contract-call? MARKET set-token-x-limit g (some (var-get spread-bps))))
     )
   )
 )
 
 (define-private (settle-escrow (update (optional (buff 8192))))
-  (match (contract-call? MARKET get-token-y-pending-deposit current-contract)
+  (match (contract-call? MARKET get-token-x-pending-deposit current-contract)
     pending (if (>= stacks-block-time (+ (get submitted-at pending) u86400))
       (let ((refunded (try! (as-contract? ()
-          (try! (contract-call? MARKET cancel-token-y-deposit WSTX WSTX_NAME))
+          (try! (contract-call? MARKET cancel-token-x-deposit SBTC SBTC_NAME))
         ))))
-        (var-set held-ustx (+ (var-get held-ustx) refunded))
+        (var-set held-sats (+ (var-get held-sats) refunded))
         (var-set escrow-cancelled-at stacks-block-time)
         (ok true)
       )
       (begin
-        (try! (contract-call? MARKET settle-token-y-deposit current-contract
-          (unwrap! update ERR_UPDATE_REQUIRED) WSTX WSTX_NAME
+        (try! (contract-call? MARKET settle-token-x-deposit current-contract
+          (unwrap! update ERR_UPDATE_REQUIRED) SBTC SBTC_NAME
         ))
         (ok true)
       )
@@ -701,10 +788,10 @@
 
 (define-private (on-book)
   (+
-    (contract-call? MARKET get-token-y-deposit
+    (contract-call? MARKET get-token-x-deposit
       (contract-call? MARKET get-current-cycle) current-contract
     )
-    (contract-call? MARKET get-token-y-parked current-contract)
+    (contract-call? MARKET get-token-x-parked current-contract)
   )
 )
 
@@ -712,7 +799,7 @@
     (take uint)
     (update (optional (buff 8192)))
   )
-  (if (<= take (+ (var-get held-ustx) (on-book)))
+  (if (<= take (+ (var-get held-sats) (on-book)))
     (ok true)
     (begin
       (try! (settle-escrow update))
@@ -721,8 +808,8 @@
   )
 )
 
-(define-private (pull-to-held-ustx (amount uint))
-  (let ((have (var-get held-ustx)))
+(define-private (pull-to-held-sats (amount uint))
+  (let ((have (var-get held-sats)))
     (if (>= have amount)
       (ok true)
       (let (
@@ -733,15 +820,15 @@
         (if (>= (- on-market gap) (min-market))
           (begin
             (try! (as-contract? ()
-              (try! (contract-call? MARKET withdraw-token-y gap WSTX WSTX_NAME))
+              (try! (contract-call? MARKET withdraw-token-x gap SBTC SBTC_NAME))
             ))
-            (var-set held-ustx (+ have gap))
+            (var-set held-sats (+ have gap))
             (ok true)
           )
           (let ((refunded (try! (as-contract? ()
-              (try! (contract-call? MARKET cancel-token-y-deposit WSTX WSTX_NAME))
+              (try! (contract-call? MARKET cancel-token-x-deposit SBTC SBTC_NAME))
             ))))
-            (var-set held-ustx (+ have refunded))
+            (var-set held-sats (+ have refunded))
             (ok true)
           )
         )
@@ -749,4 +836,3 @@
     )
   )
 )
-
