@@ -44,6 +44,7 @@
 (define-constant CROSS_COOLDOWN u2)
 (define-constant ERR_CROSS_NOT_OPEN (err u15014))
 (define-constant CROSS_DELAY u1008)
+(define-constant RUNG_MIN_DEPOSIT u10000000000)
 (define-constant RUNGS (list
   .mia-rung-0250
   .mia-rung-0500
@@ -101,6 +102,13 @@
 
 (define-read-only (is-rung (who principal))
   (is-some (index-of? RUNGS who))
+)
+
+(define-read-only (min-deposit-for (who principal))
+  (if (is-rung who)
+    RUNG_MIN_DEPOSIT
+    (var-get min-deposit)
+  )
 )
 
 (define-private (not-rung-offer (rec {
@@ -210,7 +218,7 @@
       (book (var-get offer-book))
     )
     (asserts! (not (var-get paused)) ERR_PAUSED)
-    (asserts! (>= amount (var-get min-deposit)) ERR_BELOW_MIN_DEPOSIT)
+    (asserts! (>= amount (min-deposit-for owner)) ERR_BELOW_MIN_DEPOSIT)
     (asserts! (<= amount MAX_PER_TRANSACTION) ERR_INVALID_OFFER)
     (asserts! (and (> ask-ustx u0) (<= ask-ustx MAX_ASK)) ERR_INVALID_OFFER)
     (asserts! (> (var-get par-scaled) u0) ERR_PAR_NOT_SET)

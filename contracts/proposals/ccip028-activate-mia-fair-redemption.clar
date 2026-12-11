@@ -47,7 +47,6 @@
     ;; wallets can place an offer (100,000 MIA would admit 24%). Par is
     ;; computed from the actual backing/supply by CCD015, never supplied by
     ;; the executor.
-    (try! (contract-call? .ccd015-redemption-book-mia-stx set-min-deposit u10000000000))
     (try! (contract-call? .ccd015-redemption-book-mia-stx update-par))
     (try! (contract-call? .ccd015-redemption-book-mia-stx set-paused false))
     (print {
