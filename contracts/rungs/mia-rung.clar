@@ -10,7 +10,6 @@
 (define-constant MINT_FLOOR u1000000000)
 (define-constant RESCALE u1000)
 (define-constant MAX_SCALE_STEPS u3)
-(define-constant ERR_ESCROW_COOLDOWN (err u7015))
 (define-constant ERR_TOO_MANY_SHARES (err u7016))
 
 (define-constant SOLD_OUT_DUST u10)
@@ -21,22 +20,20 @@
 (define-constant NAME_PREFIX "mia-rung-")
 (define-constant NAME_SUFFIX "-v1")
 (define-constant BPS_PRECISION u10000)
-(define-constant PRICE_NUMERATOR u1000000000000000000)
+(define-constant PAR_SCALE u100000000)
 
 (define-constant SCALE u1000000000000)
 (define-constant PROCEEDS_SCALE u1000000000000000000)
-(define-read-only (miner-mid)
-  (match (contract-call?
-    'SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.rfq-sbtc-stx-jing-v2-3
-    get-native-price
+(define-read-only (ask-for (amount uint))
+  (/
+    (*
+      (/ (* amount (contract-call? .ccd015-redemption-book-mia-stx get-par-scaled))
+        PAR_SCALE
+      )
+      (- BPS_PRECISION (var-get spread-bps))
+    )
+    BPS_PRECISION
   )
-    p p
-    e u0
-  )
-)
-
-(define-read-only (current-floor)
-  (/ (miner-mid) u2)
 )
 
 (define-constant MIN_MARKET u10000000000)
@@ -44,7 +41,6 @@
 
 (define-data-var initialized bool false)
 (define-data-var spread-bps uint u0)
-(define-data-var floor uint u0)
 (define-data-var total-shares uint u0)
 (define-data-var members uint u0)
 (define-data-var scale uint u0)
@@ -80,7 +76,6 @@
 (define-data-var stx-accounted uint u0)
 (define-data-var current-proceeds uint u0)
 (define-data-var proceeds-carry uint u0)
-(define-data-var escrow-cancelled-at uint u0)
 
 (define-map positions
   principal
@@ -96,14 +91,10 @@
   (var-get spread-bps)
 )
 
-(define-read-only (get-floor)
-  (var-get floor)
-)
-
 (define-read-only (get-state)
   {
     spread-bps: (var-get spread-bps),
-    floor: (var-get floor),
+    ask: (ask-for (market-size)),
     epoch: (var-get epoch),
     total-shares: (var-get total-shares),
     members: (var-get members),
@@ -657,27 +648,17 @@
 )
 
 (define-private (push-to-market (to-push uint))
-  (let ((g (current-floor)))
-    (asserts! (>= stacks-block-time (+ (var-get escrow-cancelled-at) u86400))
-      ERR_ESCROW_COOLDOWN
+  (let (
+      (resting (market-size))
+      (total (+ resting to-push))
+      (ask (ask-for total))
     )
-    (asserts! (> g u0) ERR_ZERO_PRICE)
-    (var-set floor g)
+    (asserts! (> ask u0) ERR_ZERO_PRICE)
     (as-contract? ((with-ft MIA MIA_NAME to-push))
-      (try! (contract-call? MARKET deposit-token-x to-push g
-        (some (var-get spread-bps)) MIA MIA_NAME
+      (try! (if (> resting u0)
+        (contract-call? MARKET change-offer (some to-push) ask)
+        (contract-call? MARKET place-offer to-push ask)
       ))
-    )
-  )
-)
-
-(define-public (refresh-guard)
-  (let ((g (current-floor)))
-    (asserts! (var-get initialized) ERR_NOT_INITIALIZED)
-    (asserts! (> g u0) ERR_ZERO_PRICE)
-    (var-set floor g)
-    (as-contract? ()
-      (try! (contract-call? MARKET set-token-x-limit g (some (var-get spread-bps))))
     )
   )
 )

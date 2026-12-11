@@ -290,7 +290,7 @@
       )
       ;; a partial fill can leave an offer under min-deposit: it may still
       ;; reprice; the minimum applies only when MIA is added (bounty mw4761 H4)
-      (asserts! (or (is-eq adding u0) (>= namount (var-get min-deposit)))
+      (asserts! (or (is-eq adding u0) (>= namount (min-deposit-for owner)))
         ERR_BELOW_MIN_DEPOSIT
       )
       (asserts! (<= namount MAX_PER_TRANSACTION) ERR_INVALID_OFFER)
