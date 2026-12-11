@@ -10,7 +10,6 @@
 (define-constant MINT_FLOOR u1000000000)
 (define-constant RESCALE u1000)
 (define-constant MAX_SCALE_STEPS u3)
-(define-constant ERR_UPDATE_REQUIRED (err u7012))
 (define-constant ERR_ESCROW_COOLDOWN (err u7015))
 (define-constant ERR_TOO_MANY_SHARES (err u7016))
 
@@ -423,10 +422,7 @@
   )
 )
 
-(define-public (withdraw
-    (amount uint)
-    (update (optional (buff 8192)))
-  )
+(define-public (withdraw (amount uint))
   (let ((member tx-sender))
     (asserts! (is-some (map-get? positions member)) ERR_NO_POSITION)
     (asserts! (> amount u0) ERR_ZERO_AMOUNT)
@@ -462,7 +458,6 @@
           (and
             (> take u0)
             (begin
-              (try! (escrow-for take update))
               (try! (pull-to-held-sats take))
               (try! (as-contract? ((with-ft MIA MIA_NAME take))
                 (try! (contract-call? MIA transfer take current-contract member none))
@@ -535,7 +530,7 @@
     (if (> (market-size) u0)
       (begin
         (try! (as-contract? ()
-          (try! (contract-call? MARKET cancel-token-x-deposit MIA MIA_NAME))
+          (try! (contract-call? MARKET cancel-offer))
         ))
         true
       )
@@ -687,68 +682,21 @@
   )
 )
 
-(define-private (settle-escrow (update (optional (buff 8192))))
-  (match (contract-call? MARKET get-token-x-pending-deposit current-contract)
-    pending (if (>= stacks-block-time (+ (get submitted-at pending) u86400))
-      (let ((refunded (try! (as-contract? ()
-          (try! (contract-call? MARKET cancel-token-x-deposit MIA MIA_NAME))
-        ))))
-        (var-set held-sats (+ (var-get held-sats) refunded))
-        (var-set escrow-cancelled-at stacks-block-time)
-        (ok true)
-      )
-      (begin
-        (try! (contract-call? MARKET settle-token-x-deposit current-contract
-          (unwrap! update ERR_UPDATE_REQUIRED) MIA MIA_NAME
-        ))
-        (ok true)
-      )
-    )
-    (ok true)
-  )
-)
-
 (define-private (on-book)
   (market-size)
-)
-
-(define-private (escrow-for
-    (take uint)
-    (update (optional (buff 8192)))
-  )
-  (if (<= take (+ (var-get held-sats) (on-book)))
-    (ok true)
-    (begin
-      (try! (settle-escrow update))
-      (sync)
-    )
-  )
 )
 
 (define-private (pull-to-held-sats (amount uint))
   (let ((have (var-get held-sats)))
     (if (>= have amount)
       (ok true)
-      (let (
-          (gap (- amount have))
-          (on-market (on-book))
-        )
-        (asserts! (>= on-market gap) ERR_INSUFFICIENT)
-        (if (>= (- on-market gap) MIN_MARKET)
-          (begin
-            (try! (as-contract? ()
-              (try! (contract-call? MARKET withdraw-token-x gap MIA MIA_NAME))
-            ))
-            (var-set held-sats (+ have gap))
-            (ok true)
-          )
-          (let ((refunded (try! (as-contract? ()
-              (try! (contract-call? MARKET cancel-token-x-deposit MIA MIA_NAME))
-            ))))
-            (var-set held-sats (+ have refunded))
-            (ok true)
-          )
-        )
+      (let ((on-market (on-book)))
+        (asserts! (>= on-market (- amount have)) ERR_INSUFFICIENT)
+        (try! (as-contract? ()
+          (try! (contract-call? MARKET cancel-offer))
+        ))
+        (var-set held-sats (+ have on-market))
+        (ok true)
       )
     )
   )
