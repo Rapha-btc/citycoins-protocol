@@ -279,6 +279,10 @@
     (asserts! (is-eq (own-name) (expected-name bps)) ERR_BAD_NAME)
     (var-set spread-bps bps)
     (var-set initialized true)
+    (print {
+      notification: "rung-initialize",
+      payload: { spread-bps: bps },
+    })
     (ok true)
   )
 )
@@ -385,6 +389,15 @@
         (var-set proceeds-carry u0)
         (var-set total-shares (+ (var-get total-shares) shares))
         (and joining (var-set members (+ (var-get members) u1)))
+        (print {
+          notification: "rung-deposit",
+          payload: {
+            member: member,
+            amount: amount,
+            shares: shares,
+            epoch: epo,
+          },
+        })
         (ok {
           amount: amount,
           shares: shares,
@@ -486,9 +499,28 @@
               (var-set epoch (+ epo u1))
               (var-set total-shares u0)
               (var-set unfilled-index SCALE)
+              (print {
+                notification: "rung-epoch-closed",
+                payload: {
+                  epoch: epo,
+                  reserve: u0,
+                  proceeds: u0,
+                  members: u0,
+                },
+              })
+              true
             )
           )
           (is-ok (push))
+          (print {
+            notification: "rung-withdraw",
+            payload: {
+              member: member,
+              mia: take,
+              shares: shares-out,
+              epoch: epo,
+            },
+          })
           (ok {
             mia: take,
             stx: (get stx paid),
@@ -552,6 +584,15 @@
         left: (var-get members),
         reserve: free,
         proceeds: (var-get current-proceeds),
+      })
+      (print {
+        notification: "rung-epoch-closed",
+        payload: {
+          epoch: epo,
+          reserve: free,
+          proceeds: (var-get current-proceeds),
+          members: (var-get members),
+        },
       })
       (var-set current-proceeds u0)
       (var-set proceeds-carry u0)
@@ -635,6 +676,21 @@
       )
       (var-set reserved-mia (- (var-get reserved-mia) back))
       (and (not current) (count-reserve-claim pos-epoch back owed))
+      (if (or (> owed u0) (> back u0))
+        (begin
+          (print {
+            notification: "rung-payout",
+            payload: {
+              member: who,
+              stx: owed,
+              mia: back,
+              epoch: pos-epoch,
+            },
+          })
+          true
+        )
+        true
+      )
       (if current
         (map-set positions who
           (merge pos {
@@ -684,6 +740,14 @@
         (contract-call? MARKET place-offer amount ask)
       ))
     ))
+    (print {
+      notification: "rung-push",
+      payload: {
+        added: amount,
+        offer: (+ resting amount),
+        ask: ask,
+      },
+    })
     (ok amount)
   )
 )

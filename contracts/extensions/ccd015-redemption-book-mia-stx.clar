@@ -398,6 +398,7 @@
           acquired: acquired,
           remaining-ustx: (get remaining res),
           offer-count: (len (var-get offer-book)),
+          refunded: (get dust res),
         },
       })
       (ok {

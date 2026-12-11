@@ -14,8 +14,8 @@ to `feat/ccip028-rung` `ef68d0a` in this repo.
 | 1 | Medium | 1 uMIA donated to a full 10M rung blocks its push at activation | `mxigbd7rfefa6794447f` | fixed in the previous bounty (`8ac5825`) |
 | 2 | Low | a full rung cannot be repriced after `update-par` | Violet Jaguar `mxigdbi9a68263deac36` | fixed |
 | 3 | Low | dust partial-fill remainder breaks book order; full-book check compares the wrong "worst" | `mxik43o1aa5f0842160c` | fixed |
-| 4 | Info | old ccd015 + old proposal (1/3 signals) live at SP287; deploy check does not map the 10 rung names | apeir `mxigby4e557993343965` | pending |
-| 5 | Info | rungs emit no print events | `mxilzdbz14faf3880b60` | pending |
+| 4 | Info | old ccd015 + old proposal (1/3 signals) live at SP287; deploy check does not map the 10 rung names | apeir `mxigby4e557993343965` | known |
+| 5 | Info | rungs emit no print events | `mxilzdbz14faf3880b60` | fixed |
 
 ## 1. Donation over the 10M cap blocks the activation push
 
@@ -58,3 +58,25 @@ back to the seller after the burn. Leftovers of 10k MIA or more stay in the
 book, where rounding moves the price by under 1e-10. stxer fork 91/91: a 1M
 offer partly filled leaves 4,510 MIA, the offer is gone and the seller gets
 exactly the unbought MIA back.
+
+## 4. Old ccd015 + old CCIP-028 proposal live at SP287
+
+**Finding.** SP287ZSW... already holds the old ccd015 (no seats, delay or
+cooldown) and the old proposal with 1/3 direct-execute signals;
+`deploy/check.mjs` does not map the 10 rung contract names.
+
+**Decision: known.** The redeploy uses a fresh deployer and approvers do not
+sign the old proposal.
+
+## 5. Rungs emit no print events
+
+**Finding.** The fork dropped prod's ladder log calls; deposits, withdraws,
+payouts and epochs could only be reconstructed by polling.
+
+**Decision: fixed.** `mia-rung` prints `rung-initialize`, `rung-deposit`,
+`rung-withdraw`, `rung-push` (every push or reprice: added, offer, ask),
+`rung-payout` (STX and MIA paid, with epoch) and `rung-epoch-closed` (sold-out
+roll with reserve/proceeds/members, or last member out). One SecondLayer sub
+indexes all 10 rungs; no central log contract. `ccd015` `cross-book` also
+prints `refunded` (the under-10k leftover sent back, or none). stxer fork
+91/91.
