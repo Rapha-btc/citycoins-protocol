@@ -9,6 +9,23 @@ to `feat/ccip028-rung` `ef68d0a` in this repo.
 
 23 submissions. 5 hold at head (1 Medium, 2 Low, 2 Info), none loses funds.
 
+## Ranking and winner
+
+| Rank | Finding | Severity | Applied | First submitter |
+|---|---|---|---|---|
+| 1 | donation over the 10M cap blocks the activation push | Medium | fix `8ac5825` | `mxigbd7rfefa6794447f` |
+| 2 | dust partial-fill leftover breaks book order and the full-book check | Low | fix `54f0c28` (ccd015) | `mxik43o1aa5f0842160c` |
+| 3 | full rung cannot be repriced after `update-par` | Low | fix `2b01ea8` | Violet Jaguar `mxigdbi9a68263deac36` |
+| 4 | rungs emit no print events | Info | fix `9217dd1` | `mxilzdbz14faf3880b60` |
+| 5 | old ccd015 + proposal live at SP287 | Info | known, no change | apeir `mxigby4e557993343965` |
+
+**Winner: `mxik43o1aa5f0842160c`** (11,000 sats). Rationale: rank 1 is the
+same bug already reported in bounty `mxi2firs8528b05feb9d` (Violet Jaguar F1,
+paid a 1k bonus there) and fixed from that triage, so it is not new. Rank 2 is
+the most critical new finding: book-level griefing on the new `MIN_OFFER_AGE`
+code, backed by Clarinet VM PoCs, and the only one that changed `ccd015`.
+
+
 | # | Severity | Finding | First submitter | Decision |
 |---|---|---|---|---|
 | 1 | Medium | 1 uMIA donated to a full 10M rung blocks its push at activation | `mxigbd7rfefa6794447f` | fixed in the previous bounty (`8ac5825`) |
