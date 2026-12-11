@@ -17,8 +17,8 @@
 (define-constant SOLD_OUT_DUST u10)
 
 (define-constant MARKET 'SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.markets-sbtc-stx-jing-v6-5)
-(define-constant SBTC 'SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token)
-(define-constant SBTC_NAME "sbtc-token")
+(define-constant MIA 'SP1H1733V5MZ3SZ9XRW9FKYGEZT0JDGEB8Y634C7R.miamicoin-token-v2)
+(define-constant MIA_NAME "miamicoin")
 (define-constant NAME_PREFIX "mia-rung-")
 (define-constant NAME_SUFFIX "-v1")
 (define-constant BPS_PRECISION u10000)
@@ -327,7 +327,7 @@
 (define-public (sync)
   (let (
       (shares (var-get total-shares))
-      (local (sub0 (unwrap-panic (contract-call? SBTC get-balance current-contract))
+      (local (sub0 (unwrap-panic (contract-call? MIA get-balance current-contract))
         (var-get reserved-sats)
       ))
       (actual (+ (market-size) local))
@@ -382,7 +382,7 @@
     (asserts! (>= amount MIN_DEPOSIT) ERR_TOO_SMALL)
     (try! (sync))
     (let ((paid (try! (settle-proceeds member))))
-      (try! (contract-call? SBTC transfer amount member current-contract none))
+      (try! (contract-call? MIA transfer amount member current-contract none))
       (let (
           (to-push (+ amount (var-get held-sats)))
           (orphan (if (is-eq (var-get total-shares) u0)
@@ -487,8 +487,8 @@
             (begin
               (try! (escrow-for take update))
               (try! (pull-to-held-sats take))
-              (try! (as-contract? ((with-ft SBTC SBTC_NAME take))
-                (try! (contract-call? SBTC transfer take current-contract member none))
+              (try! (as-contract? ((with-ft MIA MIA_NAME take))
+                (try! (contract-call? MIA transfer take current-contract member none))
               ))
               (var-set held-sats (- (var-get held-sats) take))
               true
@@ -558,14 +558,14 @@
     (if (> (market-size) u0)
       (begin
         (try! (as-contract? ()
-          (try! (contract-call? MARKET cancel-token-x-deposit SBTC SBTC_NAME))
+          (try! (contract-call? MARKET cancel-token-x-deposit MIA MIA_NAME))
         ))
         true
       )
       true
     )
     (let (
-        (free (sub0 (unwrap-panic (contract-call? SBTC get-balance current-contract))
+        (free (sub0 (unwrap-panic (contract-call? MIA get-balance current-contract))
           (var-get reserved-sats)
         ))
         (final-proceeds (var-get proceeds-index))
@@ -656,8 +656,8 @@
       )
       (and
         (> back u0)
-        (try! (as-contract? ((with-ft SBTC SBTC_NAME back))
-          (try! (contract-call? SBTC transfer back current-contract who none))
+        (try! (as-contract? ((with-ft MIA MIA_NAME back))
+          (try! (contract-call? MIA transfer back current-contract who none))
         ))
       )
       (var-set reserved-sats (- (var-get reserved-sats) back))
@@ -691,9 +691,9 @@
     )
     (asserts! (> g u0) ERR_ZERO_PRICE)
     (var-set floor g)
-    (as-contract? ((with-ft SBTC SBTC_NAME to-push))
+    (as-contract? ((with-ft MIA MIA_NAME to-push))
       (try! (contract-call? MARKET deposit-token-x to-push g
-        (some (var-get spread-bps)) SBTC SBTC_NAME
+        (some (var-get spread-bps)) MIA MIA_NAME
       ))
     )
   )
@@ -714,7 +714,7 @@
   (match (contract-call? MARKET get-token-x-pending-deposit current-contract)
     pending (if (>= stacks-block-time (+ (get submitted-at pending) u86400))
       (let ((refunded (try! (as-contract? ()
-          (try! (contract-call? MARKET cancel-token-x-deposit SBTC SBTC_NAME))
+          (try! (contract-call? MARKET cancel-token-x-deposit MIA MIA_NAME))
         ))))
         (var-set held-sats (+ (var-get held-sats) refunded))
         (var-set escrow-cancelled-at stacks-block-time)
@@ -722,7 +722,7 @@
       )
       (begin
         (try! (contract-call? MARKET settle-token-x-deposit current-contract
-          (unwrap! update ERR_UPDATE_REQUIRED) SBTC SBTC_NAME
+          (unwrap! update ERR_UPDATE_REQUIRED) MIA MIA_NAME
         ))
         (ok true)
       )
@@ -765,13 +765,13 @@
         (if (>= (- on-market gap) (min-market))
           (begin
             (try! (as-contract? ()
-              (try! (contract-call? MARKET withdraw-token-x gap SBTC SBTC_NAME))
+              (try! (contract-call? MARKET withdraw-token-x gap MIA MIA_NAME))
             ))
             (var-set held-sats (+ have gap))
             (ok true)
           )
           (let ((refunded (try! (as-contract? ()
-              (try! (contract-call? MARKET cancel-token-x-deposit SBTC SBTC_NAME))
+              (try! (contract-call? MARKET cancel-token-x-deposit MIA MIA_NAME))
             ))))
             (var-set held-sats (+ have refunded))
             (ok true)
