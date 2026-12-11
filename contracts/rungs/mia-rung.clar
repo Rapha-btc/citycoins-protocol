@@ -16,7 +16,7 @@
 
 (define-constant SOLD_OUT_DUST u10)
 
-(define-constant MARKET 'SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.markets-sbtc-stx-jing-v6-5)
+(define-constant MARKET .ccd015-redemption-book-mia-stx)
 (define-constant MIA 'SP1H1733V5MZ3SZ9XRW9FKYGEZT0JDGEB8Y634C7R.miamicoin-token-v2)
 (define-constant MIA_NAME "miamicoin")
 (define-constant NAME_PREFIX "mia-rung-")
@@ -40,13 +40,7 @@
   (/ (miner-mid) u2)
 )
 
-(define-read-only (min-market)
-  (get min-token-x
-    (contract-call?
-      'SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.markets-sbtc-stx-jing-v6-5
-      get-min-deposits
-    ))
-)
+(define-constant MIN_MARKET u10000000000)
 (define-constant MIN_DEPOSIT u100)
 
 (define-data-var initialized bool false)
@@ -276,26 +270,9 @@
 )
 
 (define-read-only (market-size)
-  (+
-    (contract-call?
-      'SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.markets-sbtc-stx-jing-v6-5
-      get-token-x-deposit
-      (contract-call?
-        'SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.markets-sbtc-stx-jing-v6-5
-        get-current-cycle
-      )
-      current-contract
-    )
-    (contract-call?
-      'SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.markets-sbtc-stx-jing-v6-5
-      get-token-x-parked current-contract
-    )
-    (default-to u0
-      (get amount
-        (contract-call?
-          'SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.markets-sbtc-stx-jing-v6-5
-          get-token-x-pending-deposit current-contract
-        ))
+  (default-to u0
+    (get amount
+      (contract-call? .ccd015-redemption-book-mia-stx get-offer current-contract)
     ))
 )
 
@@ -398,7 +375,7 @@
           ERR_TOO_MANY_SHARES
         )
         (if (and
-            (>= (+ to-push (market-size)) (min-market))
+            (>= (+ to-push (market-size)) MIN_MARKET)
             (is-ok (push-to-market to-push))
           )
           (var-set held-sats u0)
@@ -433,7 +410,7 @@
         (to-push (var-get held-sats))
         (pushed (and
           (> to-push u0)
-          (>= (+ to-push (market-size)) (min-market))
+          (>= (+ to-push (market-size)) MIN_MARKET)
           (is-ok (push-to-market to-push))
         ))
       )
@@ -732,12 +709,7 @@
 )
 
 (define-private (on-book)
-  (+
-    (contract-call? MARKET get-token-x-deposit
-      (contract-call? MARKET get-current-cycle) current-contract
-    )
-    (contract-call? MARKET get-token-x-parked current-contract)
-  )
+  (market-size)
 )
 
 (define-private (escrow-for
@@ -762,7 +734,7 @@
           (on-market (on-book))
         )
         (asserts! (>= on-market gap) ERR_INSUFFICIENT)
-        (if (>= (- on-market gap) (min-market))
+        (if (>= (- on-market gap) MIN_MARKET)
           (begin
             (try! (as-contract? ()
               (try! (contract-call? MARKET withdraw-token-x gap MIA MIA_NAME))
