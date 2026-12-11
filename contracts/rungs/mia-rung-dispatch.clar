@@ -35,18 +35,17 @@
   )
 ))
 
-(define-constant RUNGS (list
-  .mia-rung-250-v1
-  .mia-rung-500-v1
-  .mia-rung-750-v1
-  .mia-rung-1000-v1
-  .mia-rung-1500-v1
-  .mia-rung-2000-v1
-  .mia-rung-2500-v1
-  .mia-rung-3000-v1
-  .mia-rung-3500-v1
-  .mia-rung-3750-v1
-))
+(define-map RUNGS principal bool)
+(map-set RUNGS .mia-rung-250-v1 true)
+(map-set RUNGS .mia-rung-500-v1 true)
+(map-set RUNGS .mia-rung-750-v1 true)
+(map-set RUNGS .mia-rung-1000-v1 true)
+(map-set RUNGS .mia-rung-1500-v1 true)
+(map-set RUNGS .mia-rung-2000-v1 true)
+(map-set RUNGS .mia-rung-2500-v1 true)
+(map-set RUNGS .mia-rung-3000-v1 true)
+(map-set RUNGS .mia-rung-3500-v1 true)
+(map-set RUNGS .mia-rung-3750-v1 true)
 
 (define-constant ERR_EMPTY (err u29101))
 (define-constant ERR_TOTAL (err u29102))
@@ -55,7 +54,7 @@
 (define-constant ERR_DUPLICATE (err u29105))
 
 (define-read-only (is-rung (who principal))
-  (is-some (index-of? RUNGS who))
+  (default-to false (map-get? RUNGS who))
 )
 
 (define-private (check-rung
@@ -162,9 +161,12 @@
     (target <rung-trait>)
     (acc uint)
   )
-  (if (is-ok (contract-call? target push))
-    (+ acc u1)
-    acc
+  (match (contract-call? target push)
+    placed (if placed
+      (+ acc u1)
+      acc
+    )
+    e acc
   )
 )
 

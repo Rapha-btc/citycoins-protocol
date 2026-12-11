@@ -45,18 +45,17 @@
 (define-constant ERR_CROSS_NOT_OPEN (err u15014))
 (define-constant CROSS_DELAY u1008)
 (define-constant RUNG_MIN_DEPOSIT u10000000000)
-(define-constant RUNGS (list
-  .mia-rung-250-v1
-  .mia-rung-500-v1
-  .mia-rung-750-v1
-  .mia-rung-1000-v1
-  .mia-rung-1500-v1
-  .mia-rung-2000-v1
-  .mia-rung-2500-v1
-  .mia-rung-3000-v1
-  .mia-rung-3500-v1
-  .mia-rung-3750-v1
-))
+(define-map RUNGS principal bool)
+(map-set RUNGS .mia-rung-250-v1 true)
+(map-set RUNGS .mia-rung-500-v1 true)
+(map-set RUNGS .mia-rung-750-v1 true)
+(map-set RUNGS .mia-rung-1000-v1 true)
+(map-set RUNGS .mia-rung-1500-v1 true)
+(map-set RUNGS .mia-rung-2000-v1 true)
+(map-set RUNGS .mia-rung-2500-v1 true)
+(map-set RUNGS .mia-rung-3000-v1 true)
+(map-set RUNGS .mia-rung-3500-v1 true)
+(map-set RUNGS .mia-rung-3750-v1 true)
 
 (define-constant MICRO_CITYCOINS (pow u10 u6)) ;; MIA v2 carries 6 decimals
 (define-constant ONE_MILLION_MIA (* u1000000 MICRO_CITYCOINS))
@@ -101,7 +100,7 @@
 ;; PUBLIC FUNCTIONS
 
 (define-read-only (is-rung (who principal))
-  (is-some (index-of? RUNGS who))
+  (default-to false (map-get? RUNGS who))
 )
 
 (define-read-only (min-deposit-for (who principal))
