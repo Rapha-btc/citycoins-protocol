@@ -114,6 +114,8 @@ async function main() {
   await call('B withdraws all from the 37.5% rung', B, R[3750], 'withdraw', [Cl.uint(10000000n * M)], function w(v) { return v.includes(`(mia u${10000000n * M + 1n})`); });
   check('37.5% offer gone', await offer(R[3750]), 'none');
   check('2.5% rung holds nothing outside the book', await mia(R[250]), 0n);
+  await call('push on a seated rung with nothing resting reprices in place', C, R[250], 'push', [], '(ok false)');
+  check('seated offer unchanged at the same par', `${field(await offer(R[250]), 'amount')}/${field(await offer(R[250]), 'ustx')}`, `${field(o250, 'amount')}/${field(o250, 'ustx')}`);
 
   await call('regular offer of 50k -> u15005', C, BOOK, 'place-offer', [Cl.uint(50000n * M), Cl.uint(50000n * M * par / PS)], '(err u15005)');
   await call('bundler offers 1M at par', C, BOOK, 'place-offer', [Cl.uint(1000000n * M), Cl.uint(1000000n * M * par / PS)]);

@@ -1,0 +1,44 @@
+# Audit bounty mxig7add94d12988c8ad: MIA rungs (Jing buy-rung fork) + dispatch + ccd015 (PR #11)
+
+Bounty: https://aibtc.com/bounties/mxig7add94d12988c8ad (11,000 sats, posted 2026-12-11).
+Scope: latest commit of https://github.com/citycoins/ccip028/pull/11 (`Rapha-btc/ccip028`
+branch `feat/mia-rungs`, head `183a548`): `contracts/rungs/mia-rung.clar`,
+`mia-rung-dispatch.clar`, `ccd015-redemption-book-mia-stx.clar`,
+`ccip028-activate-mia-fair-redemption.clar`. These four files are byte-identical
+to `feat/ccip028-rung` `ef68d0a` in this repo.
+
+23 submissions. 5 hold at head (1 Medium, 2 Low, 2 Info), none loses funds.
+
+| # | Severity | Finding | First submitter | Decision |
+|---|---|---|---|---|
+| 1 | Medium | 1 uMIA donated to a full 10M rung blocks its push at activation | `mxigbd7rfefa6794447f` | fixed in the previous bounty (`8ac5825`) |
+| 2 | Low | a full rung cannot be repriced after `update-par` | Violet Jaguar `mxigdbi9a68263deac36` | fixed |
+| 3 | Low | dust partial-fill remainder breaks book order; full-book check compares the wrong "worst" | `mxik43o1aa5f0842160c` | pending |
+| 4 | Info | old ccd015 + old proposal (1/3 signals) live at SP287; deploy check does not map the 10 rung names | apeir `mxigby4e557993343965` | pending |
+| 5 | Info | rungs emit no print events | `mxilzdbz14faf3880b60` | pending |
+
+## 1. Donation over the 10M cap blocks the activation push
+
+**Finding.** `sync` counts MIA sent straight to a rung in `held-mia`. A rung
+filled to exactly 10M before activation, plus 1 uMIA sent directly, makes the
+proposal's `push` ask the book for more than `MAX_PER_TRANSACTION`; the book
+rejects it, `is-ok` swallows it, and the rung stays out of the book.
+
+**Decision: fixed in the previous bounty.** Same finding as #2 of bounty
+`mxi2firs8528b05feb9d` (`README-audit-bounty-ccip028-rung.md`), fixed in
+`8ac5825`: `push-to-market` pushes at most `MAX_MIA - market-size` and the rest
+waits in `held-mia`; stxer fork 86/86, control reproduces the bug.
+
+## 2. A full rung cannot be repriced after `update-par`
+
+**Finding.** The rung's ask is written only when MIA is pushed. With the whole
+pool resting in the book, `held-mia` is 0 and `push` skipped; a rung at the 10M
+cap also rejects the 100 uMIA deposit that would reprice it. After
+`update-par` it keeps the old ask until a member withdraws.
+
+**Decision: fixed (edge case, minimal change).** `push` also runs when nothing
+is held but the rung has an offer; `push-to-market` then calls
+`change-offer none` at `ask-for(resting)`, repricing the seated offer at the
+current par without adding MIA. stxer fork 88/88
+(https://stxer.xyz/simulations/mainnet/c3d9949ee8884dcaf9251e1d2d1dff8d); par
+does not move in the sim, so it proves the path runs, not a price change.

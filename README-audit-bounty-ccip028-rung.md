@@ -11,16 +11,22 @@ slots and a 2-burn-block fill age for regular offers. Every submission is
 judged against the current head `ef68d0a`: only what still holds there is
 walked below.
 
-22 submissions. 5 hold at head (1 Medium, 4 Low), none loses funds without the
+22 submissions. 4 hold at head (1 Medium, 3 Low), none loses funds without the
 victim signing a malicious contract call.
 
 | # | Severity | Finding | Where (at `ef68d0a`) | First submitter | Decision |
 |---|---|---|---|---|---|
-| 1 | Medium | proxy contract reprices a seller's offer to 1 uSTX | ccd015 L217 / L275 / L332 | Wide Sky | won't fix |
-| 2 | Low-Med | MIA donated to a full 10M rung makes its push exceed the book max | mia-rung.clar L299-308, L654-667 | Violet Jaguar F1 (on the old rung) | fixed (uncommitted) |
-| 3 | Low | rung ask does not follow `update-par` | mia-rung.clar L29-39, L654 | Devoted Panda | pending |
-| 4 | Low | dispatch `claim` reverts if one listed rung has no position | mia-rung-dispatch.clar L116-134 | Broad Ox #2 | pending |
-| 5 | Low | `cancel-offer` works while paused; withdraw can pull a rung out | ccd015 L332, mia-rung.clar L674-687 | Wide Sky F2 | pending |
+| 1 | Medium | proxy contract reprices a seller's offer to 1 uSTX | ccd015 L217 / L275 / L332 | Wide Sky | known design trade-off |
+| 2 | Low-Med | MIA donated to a full 10M rung makes its push exceed the book max | mia-rung.clar L299-308, L654-667 | Violet Jaguar F1 (on the old rung) | fixed `8ac5825` |
+| 3 | Low | dispatch `claim` reverts if one listed rung has no position | mia-rung-dispatch.clar L116-134 | Broad Ox #2 | not an issue |
+| 4 | Low | `cancel-offer` works while paused; withdraw can pull a rung out | ccd015 L332, mia-rung.clar L674-687 | Wide Sky F2 | not an issue |
+
+**Payout (2026-12-11).** Winner: Frosty Narwhal (`mxi310zbfe4d68b9ce89`,
+evict-then-cancel with a mainnet-fork PoC), 5,000 sats, tx
+`0x5269e1a6897f0fa0d06f1fca9a06d4fcce9c2dc8ba8d7fdcc723919e62582fe6`, bounty
+marked paid. Bonus: Violet Jaguar (first on the donation-over-cap, fixed in
+`8ac5825`), 1,000 sats, tx
+`0x61ba04c60868d3d80a18ac2314a8616f4ae4cd13c4690c215e3e432296eac72c`.
 
 ## 1. Proxy contract reprices a seller's offer to 1 uSTX
 
@@ -39,7 +45,7 @@ victim to sign a call into the attacker's contract.
 **Submitter's fix.** `(asserts! (is-eq contract-caller tx-sender) ...)` in the
 three functions (the rungs still pass: `as-contract?` sets both to the rung).
 
-**Decision: won't fix.** A l'impossible nul n'est tenu: the user is
+**Decision: known design trade-off.** A l'impossible nul n'est tenu: the user is
 responsible for signing from the proper UI, and the attacker wins nothing.
 The guard would also lock out honest intermediaries: any contract a user calls
 through (a router, a dispatch, a wallet helper) has `contract-caller` != the
@@ -63,12 +69,46 @@ returns the amount pushed; `deposit` and `push` keep the rest in `held-mia`.
 - fix: rung placed at exactly 10M, the 1 uMIA waits in the rung, 86/86
   https://stxer.xyz/simulations/mainnet/2c4d701b519506f5152bc20e34928223
 
+## 3. Dispatch `claim` reverts if one listed rung has no position
+
+**Finding.** `mia-rung-dispatch` `claim` folds `try!` over the listed rungs; a
+rung where the caller has no position returns `(err u7006)`, so the whole
+claim reverts.
+
+**Decision: not an issue.** The caller only lists the rungs they are in; the
+UI passes exactly those. No funds at risk.
+
+## 4. Withdraw during a pause leaves the rung out of the book
+
+**Finding.** `cancel-offer` has no pause check. While the DAO has the book
+paused (`set-paused`, DAO or extension only), a member's `withdraw` pulls the
+rung's offer (`pull-to-held-mia`) and the re-push fails because placing is
+paused, so the rest waits in the rung after unpause until someone calls `push`.
+
+**Decision: not an issue.** That is normal pause behaviour: the member gets
+their MIA out, nothing can cross while paused, and after unpause anyone can
+`push` in the first block, while a fresh par offer has to wait 2 burn blocks
+before it can fill.
+
 ## Do not hold at head
 
 - Evict-then-cancel (Frosty Narwhal, Quantum Nico, Golden Probe, Fluid Gull):
-  rungs are never evicted (40 open slots, eviction filters `not-rung-offer`) and
-  a fresh regular offer cannot fill for 2 burn blocks (`fillable?`). Valid at
-  `e58b67e`; fixed by `00fad43` + `ef68d0a`.
+  these reports are on the old code (`e58b67e`), where it held: cheaper
+  sybil offers evicted every rung from the 50-slot book, then were cancelled
+  so a par offer and a cross in the same block took the whole fuel at par.
+  Our fix, at head: (1) rungs are never evicted: regular offers get 40 slots
+  and eviction only compares regular offers (`not-rung-offer`), the 10 rungs
+  keep the other 10 (`00fad43`); (2) a regular offer cannot fill until it is
+  2 burn blocks old (`MIN_OFFER_AGE`, `fillable?`, reset by `change-offer`),
+  so cancel + par offer + cross in one block fills nothing at par; rungs are
+  exempt (`ef68d0a`).
+  The design behind it: rungs are seated, so they can't be evicted. Regular
+  offers need at least 100k MIA (`min-deposit`), rungs only 10k
+  (`RUNG_MIN_DEPOSIT`). Big holders defend their own offers during the
+  2-block wait, and normal holders use rungs. The proposal pushes the rungs
+  inside `execute`, so MIA collected before the vote goes live with it, and
+  the first cross opens one week after `update-par` (`CROSS_DELAY` u1008),
+  a buffer after execution.
 - Permissionless early `place` + one-way `placed` latch (Violet Jaguar F2, Rough
   Lattice, Spare Monolith, Super Orb, Golden Probe, Bronze Haven): the forked
   rung has no latch and deposits stay open.
@@ -90,3 +130,7 @@ returns the amount pushed; `deposit` and `push` keep the rest in `held-mia`.
   10M position. Dust. Overflow abort in `change-offer` and `proceeds-carry`
   resets are also dust/aborts only.
 - MIA donation captured by a late depositor (Quasar Tower): only the donor loses.
+- Rung ask does not follow `update-par` (Devoted Panda, Diamond Yeti F1): true
+  of the old rung (priced once at `place`). The forked rung reprices the whole
+  offer at current par on every deposit and withdraw (`change-offer` at
+  `ask-for(total)`), and par only rises (mining off, burns shrink supply).

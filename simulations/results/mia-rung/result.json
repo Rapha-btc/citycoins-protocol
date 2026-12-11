@@ -218,7 +218,7 @@
     },
     {
       "label": "CCIP-028 executed",
-      "actual": "(some u265033)",
+      "actual": "(some u265038)",
       "pass": true
     },
     {
@@ -274,6 +274,16 @@
     {
       "label": "2.5% rung holds nothing outside the book",
       "actual": "0",
+      "pass": true
+    },
+    {
+      "label": "push on a seated rung with nothing resting reprices in place",
+      "actual": "(ok false)",
+      "pass": true
+    },
+    {
+      "label": "seated offer unchanged at the same par",
+      "actual": "5000000000000/9957138750",
       "pass": true
     },
     {
@@ -432,6 +442,6 @@
       "pass": true
     }
   ],
-  "url": "https://stxer.xyz/simulations/mainnet/2c4d701b519506f5152bc20e34928223",
-  "parentHeight": 9698216
+  "url": "https://stxer.xyz/simulations/mainnet/c3d9949ee8884dcaf9251e1d2d1dff8d",
+  "parentHeight": 9698705
 }

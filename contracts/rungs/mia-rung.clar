@@ -403,8 +403,10 @@
     (try! (sync))
     (let (
         (to-push (var-get held-mia))
+        ;; with nothing resting to add, a seated offer is still repriced at
+        ;; the current par (change-offer none)
         (pushed (if (and
-            (> to-push u0)
+            (or (> to-push u0) (> (market-size) u0))
             (>= (+ to-push (market-size)) MIN_MARKET)
           )
           (match (push-to-market to-push)
@@ -668,11 +670,17 @@
       ))
       (ask (ask-for (+ resting amount)))
     )
-    (asserts! (> amount u0) ERR_ZERO_AMOUNT)
+    (asserts! (> (+ resting amount) u0) ERR_ZERO_AMOUNT)
     (asserts! (> ask u0) ERR_ZERO_PRICE)
     (try! (as-contract? ((with-ft MIA MIA_NAME amount))
       (try! (if (> resting u0)
-        (contract-call? MARKET change-offer (some amount) ask)
+        (contract-call? MARKET change-offer
+          (if (> amount u0)
+            (some amount)
+            none
+          )
+          ask
+        )
         (contract-call? MARKET place-offer amount ask)
       ))
     ))
