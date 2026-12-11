@@ -39,7 +39,7 @@
 )
 
 (define-constant MIN_MARKET u10000000000)
-(define-constant MIN_DEPOSIT u100)
+(define-constant MIN_DEPOSIT u1000000000)
 
 (define-data-var initialized bool false)
 (define-data-var spread-bps uint u0)
