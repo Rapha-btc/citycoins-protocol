@@ -92,6 +92,10 @@ async function main() {
   await call('same rung twice -> u29105', C, DISPATCH, 'push', [rungs([R[250], R[250]])], '(err u29105)');
   await call('over 10M in one rung -> u7017', C, R[250], 'deposit', [Cl.uint(5000001n * M)], '(err u7017)');
 
+  // donation over the 10M cap before activation (bounty mxi2firs F1): the
+  // proposal's push must still seat the rung at the book max
+  await call('B fills the 37.5% rung to the 10M cap', B, R[3750], 'deposit', [Cl.uint(10000000n * M)]);
+  await call('C sends 1 uMIA straight to the full rung', C, MIA, 'transfer', [Cl.uint(1n), p(C), p(R[3750]), Cl.none()]);
   for (const who of APPROVERS) {
     if ((await read(BASE, `(executed-at '${PROPOSAL})`)) !== 'none') break;
     await call(`signal ${who}`, who, DIRECT, 'direct-execute', [p(PROPOSAL)]);
@@ -105,6 +109,10 @@ async function main() {
   check('5% rung placed 1M at 95% par', field(o500, 'ustx'), ask(1000000n * M, par, 500));
   check('15% rung placed 1M at 85% par', field(o1500, 'ustx'), ask(1000000n * M, par, 1500));
   check('empty rung not placed', await offer(R[750]), 'none');
+  check('full rung + 1 uMIA donation still placed at the 10M max', field(await offer(R[3750]), 'amount'), 10000000n * M);
+  check('the 1 uMIA waits in the rung', await mia(R[3750]), 1n);
+  await call('B withdraws all from the 37.5% rung', B, R[3750], 'withdraw', [Cl.uint(10000000n * M)], function w(v) { return v.includes(`(mia u${10000000n * M + 1n})`); });
+  check('37.5% offer gone', await offer(R[3750]), 'none');
   check('2.5% rung holds nothing outside the book', await mia(R[250]), 0n);
 
   await call('regular offer of 50k -> u15005', C, BOOK, 'place-offer', [Cl.uint(50000n * M), Cl.uint(50000n * M * par / PS)], '(err u15005)');
@@ -147,7 +155,7 @@ async function main() {
     check(`${n} MIA dust <= 2`, await mia(r), function z(v) { return v <= 2n; });
     check(`${n} offer gone`, await offer(r), 'none');
   }
-  check('A+B MIA = start - burned', (await mia(A)) + (await mia(B)), function n(v) { const e = a0 + b0 - (7000000n * M - left); return v <= e && v >= e - 5n; });
+  check('A+B MIA = start - burned + 1 uMIA donation', (await mia(A)) + (await mia(B)), function n(v) { const e = a0 + b0 + 1n - (7000000n * M - left); return v <= e && v >= e - 5n; });
   await call('C cancels bundler offer', C, BOOK, 'cancel-offer');
   report.status = 'passed'; save();
   console.log(`PASS ${report.checks.length}/${report.checks.length} ${report.url}`);

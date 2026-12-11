@@ -367,13 +367,15 @@
         (asserts! (<= (+ (var-get total-shares) shares) PROCEEDS_SCALE)
           ERR_TOO_MANY_SHARES
         )
-        (if (and
-            (>= (+ to-push (market-size)) MIN_MARKET)
-            (is-ok (push-to-market to-push))
-          )
-          (var-set held-mia u0)
-          (var-set held-mia to-push)
-        )
+        (var-set held-mia
+          (- to-push
+            (if (>= (+ to-push (market-size)) MIN_MARKET)
+              (match (push-to-market to-push)
+                pushed pushed
+                e u0
+              )
+              u0
+            )))
         (map-set positions member {
           epoch: epo,
           scale: (var-get scale),
@@ -401,17 +403,19 @@
     (try! (sync))
     (let (
         (to-push (var-get held-mia))
-        (pushed (and
-          (> to-push u0)
-          (>= (+ to-push (market-size)) MIN_MARKET)
-          (is-ok (push-to-market to-push))
+        (pushed (if (and
+            (> to-push u0)
+            (>= (+ to-push (market-size)) MIN_MARKET)
+          )
+          (match (push-to-market to-push)
+            n n
+            e u0
+          )
+          u0
         ))
       )
-      (if pushed
-        (var-set held-mia u0)
-        true
-      )
-      (ok pushed)
+      (var-set held-mia (- to-push pushed))
+      (ok (> pushed u0))
     )
   )
 )
@@ -654,16 +658,25 @@
 (define-private (push-to-market (to-push uint))
   (let (
       (resting (market-size))
-      (total (+ resting to-push))
-      (ask (ask-for total))
-    )
-    (asserts! (> ask u0) ERR_ZERO_PRICE)
-    (as-contract? ((with-ft MIA MIA_NAME to-push))
-      (try! (if (> resting u0)
-        (contract-call? MARKET change-offer (some to-push) ask)
-        (contract-call? MARKET place-offer to-push ask)
+      ;; never ask the book for more than its per-offer max (= MAX_MIA): MIA
+      ;; sent straight to the rung can push held-mia past the cap, and the
+      ;; excess waits in held-mia instead of failing the whole push
+      (room (sub0 MAX_MIA resting))
+      (amount (if (> to-push room)
+        room
+        to-push
       ))
+      (ask (ask-for (+ resting amount)))
     )
+    (asserts! (> amount u0) ERR_ZERO_AMOUNT)
+    (asserts! (> ask u0) ERR_ZERO_PRICE)
+    (try! (as-contract? ((with-ft MIA MIA_NAME amount))
+      (try! (if (> resting u0)
+        (contract-call? MARKET change-offer (some amount) ask)
+        (contract-call? MARKET place-offer amount ask)
+      ))
+    ))
+    (ok amount)
   )
 )
 

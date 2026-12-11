@@ -192,6 +192,16 @@
       "pass": true
     },
     {
+      "label": "B fills the 37.5% rung to the 10M cap",
+      "actual": "(ok (tuple (amount u10000000000000) (epoch u0) (mia-paid u0) (shares u10000000000000) (stx-paid u0)))",
+      "pass": true
+    },
+    {
+      "label": "C sends 1 uMIA straight to the full rung",
+      "actual": "(ok true)",
+      "pass": true
+    },
+    {
       "label": "signal SP7DGES13508FHRWS1FB0J3SZA326FP6QRMB6JDE",
       "actual": "(ok u1)",
       "pass": true
@@ -208,7 +218,7 @@
     },
     {
       "label": "CCIP-028 executed",
-      "actual": "(some u264988)",
+      "actual": "(some u265033)",
       "pass": true
     },
     {
@@ -238,6 +248,26 @@
     },
     {
       "label": "empty rung not placed",
+      "actual": "none",
+      "pass": true
+    },
+    {
+      "label": "full rung + 1 uMIA donation still placed at the 10M max",
+      "actual": "10000000000000",
+      "pass": true
+    },
+    {
+      "label": "the 1 uMIA waits in the rung",
+      "actual": "1",
+      "pass": true
+    },
+    {
+      "label": "B withdraws all from the 37.5% rung",
+      "actual": "(ok (tuple (mia u10000000000001) (stx u0)))",
+      "pass": true
+    },
+    {
+      "label": "37.5% offer gone",
       "actual": "none",
       "pass": true
     },
@@ -283,7 +313,7 @@
     },
     {
       "label": "bundler at par got nothing",
-      "actual": "474060222452067",
+      "actual": "474060222452066",
       "pass": true
     },
     {
@@ -392,8 +422,8 @@
       "pass": true
     },
     {
-      "label": "A+B MIA = start - burned",
-      "actual": "2374385018105065",
+      "label": "A+B MIA = start - burned + 1 uMIA donation",
+      "actual": "2374385018105066",
       "pass": true
     },
     {
@@ -402,6 +432,6 @@
       "pass": true
     }
   ],
-  "url": "https://stxer.xyz/simulations/mainnet/f5ca208650833e539892eee51d3bb58d",
-  "parentHeight": 9693726
+  "url": "https://stxer.xyz/simulations/mainnet/2c4d701b519506f5152bc20e34928223",
+  "parentHeight": 9698216
 }
