@@ -44,6 +44,7 @@
 (define-constant CROSS_COOLDOWN u2)
 (define-constant ERR_CROSS_NOT_OPEN (err u15014))
 (define-constant CROSS_DELAY u1008)
+(define-constant MIN_OFFER_AGE u2)
 (define-constant RUNG_MIN_DEPOSIT u10000000000)
 (define-map RUNGS principal bool)
 (map-set RUNGS .mia-rung-250-v1 true)
@@ -96,6 +97,7 @@
 (define-data-var total-spent-ustx uint u0)
 (define-data-var last-cross-burn uint u0)
 (define-data-var cross-opens-at uint u0)
+(define-map offer-placed-at principal uint)
 
 ;; PUBLIC FUNCTIONS
 
@@ -107,6 +109,15 @@
   (if (is-rung who)
     RUNG_MIN_DEPOSIT
     (var-get min-deposit)
+  )
+)
+
+(define-read-only (fillable? (who principal))
+  (or
+    (is-rung who)
+    (>= burn-block-height
+      (+ (default-to u0 (map-get? offer-placed-at who)) MIN_OFFER_AGE)
+    )
   )
 )
 
@@ -252,6 +263,7 @@
           (push-rec (get out res) nrec)
         ))
     )
+    (map-set offer-placed-at owner burn-block-height)
     (print {
       notification: "place-offer",
       payload: nrec,
@@ -307,6 +319,7 @@
             (push-rec (get out res) nrec)
           ))
       )
+      (map-set offer-placed-at owner burn-block-height)
       (print {
         notification: "change-offer",
         payload: nrec,
@@ -638,7 +651,7 @@
       (amount (get amount entry))
     )
     ;; par is the hard ceiling: above it, the DAO does not buy
-    (if (not (at-or-below-par? amount ask))
+    (if (or (not (at-or-below-par? amount ask)) (not (fillable? (get owner entry))))
       (merge acc { kept: (push-rec (get kept acc) entry) })
       (if (>= remaining ask)
         (begin
