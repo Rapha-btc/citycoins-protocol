@@ -1,0 +1,631 @@
+;; Title: CCD015 - MiamiCoin Redemption Book, STX-denominated (MIA)
+;; Version: 1.0.0
+;; Summary: STX from the ccd016 vault buys MIA sell offers at or below par,
+;; cheapest first; the MIA bought is burned.
+;;
+;; Forked from SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.mia-fair-faktory-v2
+;; (sorted offer book, insertion sort, frontier partial fill), with three
+;; changes:
+;;   1. The contract is the only buyer: cross-book (anyone, no arguments)
+;;      spends only the STX it holds, pushed in by the vault.
+;;   2. MIA is burned, not delivered: no settler leg, no surplus accounting.
+;;   3. Par is the DAO's formula-locked snapshot (update-par): a proposal
+;;      decides when par moves, never what to. Asks are in uSTX, so the par
+;;      check is a direct comparison, with no oracle.
+;;
+;; Offers must be at or below par at placement and at cross time. A fill
+;; burns MIA worth par * amount of claim on the treasury T but pays only the
+;; ask from converted yield, so T stays and supply S shrinks:
+;;   par_before = T / S, par_after = T / (S - burned)
+
+;; TRAITS
+
+;; Every principal is a fully qualified mainnet address: the file deploys as
+;; written, from any address.
+
+(impl-trait 'SP8A9HZ3PKST0S42VM9523Z9NV42SZ026V4K39WH.extension-trait.extension-trait)
+
+;; CONSTANTS
+
+;; error codes
+(define-constant ERR_UNAUTHORIZED (err u15000))
+(define-constant ERR_INVALID_OFFER (err u15001))
+(define-constant ERR_OFFER_NOT_FOUND (err u15002))
+(define-constant ERR_BOOK_FULL (err u15003))
+(define-constant ERR_HAS_OFFER (err u15004))
+(define-constant ERR_BELOW_MIN_DEPOSIT (err u15005))
+(define-constant ERR_NO_FILL (err u15006))
+(define-constant ERR_PAUSED (err u15007))
+(define-constant ERR_ABOVE_PAR (err u15008))
+(define-constant ERR_NO_BUDGET (err u15010))
+(define-constant ERR_PAR_NOT_SET (err u15011))
+(define-constant ERR_PAR_CALCULATION (err u15012))
+
+(define-constant MICRO_CITYCOINS (pow u10 u6)) ;; MIA v2 carries 6 decimals
+(define-constant ONE_MILLION_MIA (* u1000000 MICRO_CITYCOINS))
+(define-constant MAX_OFFERS u50)
+(define-constant MAX_ASK u1000000000000000)
+;; per-offer ceiling (change-offer too): no seller soaks the budget every round
+(define-constant MAX_PER_TRANSACTION (* u10000000 MICRO_CITYCOINS)) ;; 10M MIA
+
+;; Offers, burns and transfers are MIA v2 only; v1 counts only in par's supply
+;; (combined v1 + v2, as ratified for ccd013).
+(define-constant MIA_TOKEN_V2 'SP1H1733V5MZ3SZ9XRW9FKYGEZT0JDGEB8Y634C7R.miamicoin-token-v2)
+
+;; STX backing the par formula counts, alongside the pox5 stake
+(define-constant MINING_TREASURY 'SP8A9HZ3PKST0S42VM9523Z9NV42SZ026V4K39WH.ccd002-treasury-mia-mining-v3)
+;; the pox5 staking contract CCIP-027 moved the mining treasury into
+(define-constant POX5_STAKING 'SPN4Y5QPGQA8882ZXW90ADC2DHYXMSTN8VAR8C3X.ccd014-pox5-staking-mia)
+
+;; --- par -------------------------------------------------------------------
+;; update-par (DAO) commits the formula: STX backing over combined v1 + v2
+;; supply, scaled by PAR_SCALE. u0 until then: no offers, no crossing.
+(define-constant PAR_SCALE (pow u10 u8))
+
+;; DATA VARS
+
+(define-data-var paused bool false)
+(define-data-var min-deposit uint (* u100000 MICRO_CITYCOINS))
+
+(define-data-var par-scaled uint u0)
+
+(define-data-var offer-book (list 50 {
+  owner: principal,
+  amount: uint,
+  ustx: uint,
+}) (list))
+(define-data-var target-owner principal 'SP000000000000000000002Q6VF78)
+
+(define-data-var total-burned-mia uint u0)
+(define-data-var total-spent-ustx uint u0)
+
+;; PUBLIC FUNCTIONS
+
+(define-public (is-dao-or-extension)
+  (ok (asserts!
+    (or
+      (is-eq tx-sender 'SP8A9HZ3PKST0S42VM9523Z9NV42SZ026V4K39WH.base-dao)
+      (contract-call? 'SP8A9HZ3PKST0S42VM9523Z9NV42SZ026V4K39WH.base-dao
+        is-extension contract-caller
+      )
+    )
+    ERR_UNAUTHORIZED
+  ))
+)
+
+(define-public (callback
+    (sender principal)
+    (memo (buff 34))
+  )
+  (ok true)
+)
+
+;; --- DAO configuration -----------------------------------------------------
+
+(define-public (set-paused (pause bool))
+  (begin
+    (try! (is-dao-or-extension))
+    (var-set paused pause)
+    (ok (print {
+      notification: "set-paused",
+      payload: { paused: pause },
+    }))
+  )
+)
+
+;; DAO exit for the unspent STX budget (bounty mw4761 H5): all of it to the
+;; mining treasury, which par already counts as backing.
+(define-public (dao-recall-stx)
+  (let ((balance (stx-get-balance current-contract)))
+    (try! (is-dao-or-extension))
+    (asserts! (> balance u0) ERR_NO_BUDGET)
+    (try! (as-contract? ((with-stx balance))
+      (try! (stx-transfer? balance current-contract MINING_TREASURY))
+    ))
+    (ok (print {
+      notification: "dao-recall-stx",
+      payload: {
+        amount: balance,
+        to: MINING_TREASURY,
+      },
+    }))
+  )
+)
+
+(define-public (set-min-deposit (amount uint))
+  (begin
+    (try! (is-dao-or-extension))
+    (asserts! (> amount u0) ERR_INVALID_OFFER)
+    (var-set min-deposit amount)
+    (ok (print {
+      notification: "set-min-deposit",
+      payload: { min-deposit: amount },
+    }))
+  )
+)
+
+;; Commit the formula's current output as par (initialization and refresh).
+(define-public (update-par)
+  (let ((snapshot (unwrap! (calculate-par) ERR_PAR_CALCULATION)))
+    (try! (is-dao-or-extension))
+    (asserts! (> snapshot u0) ERR_PAR_CALCULATION)
+    (var-set par-scaled snapshot)
+    (ok (print {
+      notification: "update-par",
+      payload: {
+        par-scaled: snapshot,
+        treasury-ustx: (get-treasury-balance),
+        supply: (get-mia-total-supply),
+      },
+    }))
+  )
+)
+
+;; --- offer book (sellers) --------------------------------------------------
+
+(define-public (place-offer
+    (amount uint)
+    (ask-ustx uint)
+  )
+  (let (
+      (owner tx-sender)
+      (nrec {
+        owner: owner,
+        amount: amount,
+        ustx: ask-ustx,
+      })
+      (book (var-get offer-book))
+    )
+    (asserts! (not (var-get paused)) ERR_PAUSED)
+    (asserts! (>= amount (var-get min-deposit)) ERR_BELOW_MIN_DEPOSIT)
+    (asserts! (<= amount MAX_PER_TRANSACTION) ERR_INVALID_OFFER)
+    (asserts! (and (> ask-ustx u0) (<= ask-ustx MAX_ASK)) ERR_INVALID_OFFER)
+    (asserts! (> (var-get par-scaled) u0) ERR_PAR_NOT_SET)
+    (asserts! (at-or-below-par? amount ask-ustx) ERR_ABOVE_PAR)
+    (var-set target-owner owner)
+    (asserts! (is-eq (len (filter is-target-owner book)) u0) ERR_HAS_OFFER)
+    (try! (contract-call? MIA_TOKEN_V2 transfer amount owner current-contract none))
+    (let (
+        (base (if (is-eq (len book) MAX_OFFERS)
+          (let ((worst (unwrap-panic (element-at? book (- (len book) u1)))))
+            ;; a full book only accepts a strictly better price, evicting the worst
+            (asserts!
+              (< (* ask-ustx (get amount worst)) (* (get ustx worst) amount))
+              ERR_BOOK_FULL
+            )
+            (try! (refund-rec worst))
+            (var-set target-owner (get owner worst))
+            (filter not-target-owner book)
+          )
+          book
+        ))
+        (res (fold insert-step base {
+          nrec: nrec,
+          out: (list),
+          placed: false,
+        }))
+      )
+      (var-set offer-book
+        (if (get placed res)
+          (get out res)
+          (push-rec (get out res) nrec)
+        ))
+    )
+    (print {
+      notification: "place-offer",
+      payload: nrec,
+    })
+    (ok true)
+  )
+)
+
+(define-public (change-offer
+    (add-amount (optional uint))
+    (new-ask-ustx uint)
+  )
+  (let (
+      (owner tx-sender)
+      (adding (default-to u0 add-amount))
+      (book (var-get offer-book))
+    )
+    (asserts! (not (var-get paused)) ERR_PAUSED)
+    (asserts! (and (> new-ask-ustx u0) (<= new-ask-ustx MAX_ASK))
+      ERR_INVALID_OFFER
+    )
+    (var-set target-owner owner)
+    (let (
+        (mine (filter is-target-owner book))
+        (cur (unwrap! (element-at? mine u0) ERR_OFFER_NOT_FOUND))
+        (namount (+ (get amount cur) adding))
+        (nrec {
+          owner: owner,
+          amount: namount,
+          ustx: new-ask-ustx,
+        })
+        (rest (filter not-target-owner book))
+      )
+      ;; a partial fill can leave an offer under min-deposit: it may still
+      ;; reprice; the minimum applies only when MIA is added (bounty mw4761 H4)
+      (asserts! (or (is-eq adding u0) (>= namount (var-get min-deposit)))
+        ERR_BELOW_MIN_DEPOSIT
+      )
+      (asserts! (<= namount MAX_PER_TRANSACTION) ERR_INVALID_OFFER)
+      (asserts! (at-or-below-par? namount new-ask-ustx) ERR_ABOVE_PAR)
+      (and
+        (> adding u0)
+        (try! (contract-call? MIA_TOKEN_V2 transfer adding owner current-contract none))
+      )
+      (let ((res (fold insert-step rest {
+          nrec: nrec,
+          out: (list),
+          placed: false,
+        })))
+        (var-set offer-book
+          (if (get placed res)
+            (get out res)
+            (push-rec (get out res) nrec)
+          ))
+      )
+      (print {
+        notification: "change-offer",
+        payload: nrec,
+      })
+      (ok true)
+    )
+  )
+)
+
+(define-public (cancel-offer)
+  (let ((book (var-get offer-book)))
+    (var-set target-owner tx-sender)
+    (let ((mine (filter is-target-owner book)))
+      (asserts! (> (len mine) u0) ERR_OFFER_NOT_FOUND)
+      (try! (refund-rec (unwrap-panic (element-at? mine u0))))
+      (var-set offer-book (filter not-target-owner book))
+    )
+    (print {
+      notification: "cancel-offer",
+      payload: { owner: tx-sender },
+    })
+    (ok true)
+  )
+)
+
+;; --- crossing (the DAO side) ----------------------------------------------
+
+;; Spend the contract's own STX on the book, cheapest first, skipping offers
+;; above par, and burn the MIA bought. Anyone may call; the payer is this
+;; contract and nothing goes to the caller, so a seller may call it too.
+(define-public (cross-book)
+  (let ((budget (stx-get-balance current-contract)))
+    (asserts! (not (var-get paused)) ERR_PAUSED)
+    (asserts! (> budget u0) ERR_NO_BUDGET)
+    (asserts! (> (var-get par-scaled) u0) ERR_PAR_NOT_SET)
+    (let (
+        ;; the allowance caps STX out at `budget`, even if the fill math is wrong
+        (res (try! (as-contract? ((with-stx budget))
+          (fold settle-step (var-get offer-book) {
+            remaining: budget,
+            spent: u0,
+            acquired: u0,
+            kept: (list),
+          })
+        )))
+        (acquired (get acquired res))
+        (spent (get spent res))
+      )
+      (asserts! (> acquired u0) ERR_NO_FILL)
+      (var-set offer-book (get kept res))
+      ;; permanently out of supply - this is the whole point
+      (try! (as-contract? ((with-ft MIA_TOKEN_V2 "miamicoin" acquired))
+        (try! (contract-call? MIA_TOKEN_V2 burn acquired current-contract))
+      ))
+      (var-set total-burned-mia (+ (var-get total-burned-mia) acquired))
+      (var-set total-spent-ustx (+ (var-get total-spent-ustx) spent))
+      (print {
+        notification: "cross-book",
+        payload: {
+          spent: spent,
+          acquired: acquired,
+          remaining-ustx: (get remaining res),
+          offer-count: (len (var-get offer-book)),
+        },
+      })
+      (ok {
+        spent: spent,
+        acquired: acquired,
+      })
+    )
+  )
+)
+
+;; READ ONLY FUNCTIONS
+
+;; ask <= amount * par-scaled / PAR_SCALE, cross-multiplied (no truncation)
+(define-read-only (at-or-below-par?
+    (amount uint)
+    (ask uint)
+  )
+  (<= (* ask PAR_SCALE) (* amount (var-get par-scaled)))
+)
+
+;; Par value of `amount` micro-MIA, in uSTX.
+(define-read-only (get-par-ustx (amount uint))
+  (/ (* amount (var-get par-scaled)) PAR_SCALE)
+)
+
+;; The committed par expressed the way it was ratified: uSTX per 1,000,000 MIA.
+(define-read-only (get-par-ustx-per-1m-mia)
+  (/ (* ONE_MILLION_MIA (var-get par-scaled)) PAR_SCALE)
+)
+
+(define-read-only (get-par-scaled)
+  (var-get par-scaled)
+)
+
+(define-read-only (get-offer-book)
+  (var-get offer-book)
+)
+
+(define-read-only (get-offer-count)
+  (len (var-get offer-book))
+)
+
+(define-read-only (get-offer (owner principal))
+  (get found
+    (fold find-owner-step (var-get offer-book) {
+      target: owner,
+      found: none,
+    })
+  )
+)
+
+(define-read-only (get-book-totals)
+  (fold sum-step (var-get offer-book) {
+    ustx: u0,
+    amount: u0,
+  })
+)
+
+;; Live STX backing per micro-MIA, scaled by PAR_SCALE - the ratified formula.
+;; Advisory until `update-par` commits its output as the fixed par.
+(define-read-only (calculate-par)
+  (let (
+      (treasury-ustx (get-treasury-balance))
+      (supply (get-mia-total-supply))
+    )
+    (if (or (is-eq supply u0) (is-eq treasury-ustx u0))
+      none
+      (some (/ (* treasury-ustx PAR_SCALE) supply))
+    )
+  )
+)
+
+;; The mining treasury as ccd013's formula scopes it, now split between
+;; mining-v3 and ccd014-pox5-staking-mia (CCIP-027). stx-account counts the
+;; locked (stacked) STX that stx-get-balance would miss.
+(define-read-only (get-treasury-balance)
+  (let (
+      (mining-v3 (stx-account MINING_TREASURY))
+      (staked (stx-account POX5_STAKING))
+    )
+    (+ (get locked mining-v3) (get unlocked mining-v3) (get locked staked)
+      (get unlocked staked)
+    )
+  )
+)
+
+;; Combined supply as ccd013 counts it: v1 (no decimals) scaled to micro, plus
+;; v2. Literal principals: a call through a constant is rejected in read-only.
+(define-read-only (get-mia-total-supply)
+  (+
+    (* MICRO_CITYCOINS
+      (unwrap-panic (contract-call? 'SP466FNC0P7JWTNM2R9T199QRZN1MYEDTAR0KP27.miamicoin-token
+        get-total-supply
+      ))
+    )
+    (unwrap-panic (contract-call? 'SP1H1733V5MZ3SZ9XRW9FKYGEZT0JDGEB8Y634C7R.miamicoin-token-v2
+      get-total-supply
+    ))
+  )
+)
+
+(define-read-only (get-info)
+  {
+    paused: (var-get paused),
+    min-deposit: (var-get min-deposit),
+    offer-count: (len (var-get offer-book)),
+    par-scaled: (var-get par-scaled),
+    calculated-par: (calculate-par),
+    ;; the crossing budget: STX already pushed in by the ccd016 vault
+    budget-ustx: (stx-get-balance current-contract),
+    total-burned-mia: (var-get total-burned-mia),
+    total-spent-ustx: (var-get total-spent-ustx),
+  }
+)
+
+;; PRIVATE FUNCTIONS
+
+(define-private (push-rec
+    (lst (list 50 {
+      owner: principal,
+      amount: uint,
+      ustx: uint,
+    }))
+    (r {
+      owner: principal,
+      amount: uint,
+      ustx: uint,
+    })
+  )
+  (unwrap-panic (as-max-len? (append lst r) u50))
+)
+
+(define-private (is-target-owner (r {
+  owner: principal,
+  amount: uint,
+  ustx: uint,
+}))
+  (is-eq (get owner r) (var-get target-owner))
+)
+(define-private (not-target-owner (r {
+  owner: principal,
+  amount: uint,
+  ustx: uint,
+}))
+  (not (is-eq (get owner r) (var-get target-owner)))
+)
+
+(define-private (find-owner-step
+    (r {
+      owner: principal,
+      amount: uint,
+      ustx: uint,
+    })
+    (acc {
+      target: principal,
+      found: (optional {
+        owner: principal,
+        amount: uint,
+        ustx: uint,
+      }),
+    })
+  )
+  (if (is-eq (get owner r) (get target acc))
+    (merge acc { found: (some r) })
+    acc
+  )
+)
+
+(define-private (sum-step
+    (r {
+      owner: principal,
+      amount: uint,
+      ustx: uint,
+    })
+    (acc {
+      ustx: uint,
+      amount: uint,
+    })
+  )
+  {
+    ustx: (+ (get ustx acc) (get ustx r)),
+    amount: (+ (get amount acc) (get amount r)),
+  }
+)
+
+(define-private (refund-rec (r {
+  owner: principal,
+  amount: uint,
+  ustx: uint,
+}))
+  (as-contract? ((with-ft MIA_TOKEN_V2 "miamicoin" (get amount r)))
+    (try! (contract-call? MIA_TOKEN_V2 transfer (get amount r) current-contract
+      (get owner r) none
+    ))
+  )
+)
+
+;; Keeps the book sorted ascending by price (ustx/amount), compared by
+;; cross-multiplication so no division truncates the ordering.
+(define-private (insert-step
+    (entry {
+      owner: principal,
+      amount: uint,
+      ustx: uint,
+    })
+    (acc {
+      nrec: {
+        owner: principal,
+        amount: uint,
+        ustx: uint,
+      },
+      out: (list 50 {
+        owner: principal,
+        amount: uint,
+        ustx: uint,
+      }),
+      placed: bool,
+    })
+  )
+  (let (
+      (nrec (get nrec acc))
+      (nask (get ustx nrec))
+      (numia (get amount nrec))
+      (eask (get ustx entry))
+      (eumia (get amount entry))
+    )
+    (if (and (not (get placed acc)) (< (* nask eumia) (* eask numia)))
+      (merge acc {
+        out: (push-rec (push-rec (get out acc) nrec) entry),
+        placed: true,
+      })
+      (merge acc { out: (push-rec (get out acc) entry) })
+    )
+  )
+)
+
+;; Inside cross-book's as-contract?. Re-checks par (an offer the current par
+;; no longer admits is kept, not filled). A frontier partial fill floors
+;; `taken`, so the seller never gets less than their ask and the remainder's
+;; price stays <= par and sorted; it ends the round (strict price priority).
+(define-private (settle-step
+    (entry {
+      owner: principal,
+      amount: uint,
+      ustx: uint,
+    })
+    (acc {
+      remaining: uint,
+      spent: uint,
+      acquired: uint,
+      kept: (list 50 {
+        owner: principal,
+        amount: uint,
+        ustx: uint,
+      }),
+    })
+  )
+  (let (
+      (remaining (get remaining acc))
+      (ask (get ustx entry))
+      (amount (get amount entry))
+    )
+    ;; par is the hard ceiling: above it, the DAO does not buy
+    (if (not (at-or-below-par? amount ask))
+      (merge acc { kept: (push-rec (get kept acc) entry) })
+      (if (>= remaining ask)
+        (begin
+          (unwrap-panic (stx-transfer? ask current-contract (get owner entry)))
+          (merge acc {
+            remaining: (- remaining ask),
+            spent: (+ (get spent acc) ask),
+            acquired: (+ (get acquired acc) amount),
+          })
+        )
+        ;; marginal offer fills partially and the remainder stays on the book
+        (let ((taken (/ (* amount remaining) ask)))
+          (if (> taken u0)
+            (begin
+              (unwrap-panic (stx-transfer? remaining current-contract (get owner entry)))
+              (merge acc {
+                remaining: u0,
+                spent: (+ (get spent acc) remaining),
+                acquired: (+ (get acquired acc) taken),
+                kept: (push-rec (get kept acc)
+                  (merge entry {
+                    amount: (- amount taken),
+                    ustx: (- ask remaining),
+                  })
+                ),
+              })
+            )
+            (merge acc { kept: (push-rec (get kept acc) entry) })
+          )
+        )
+      )
+    )
+  )
+)
+
+;;SP287ZSWRHF9NJEM0RE4SC5E9X6MVQCA8DTTQCC1P.ccd015-redemption-book-mia-stx
