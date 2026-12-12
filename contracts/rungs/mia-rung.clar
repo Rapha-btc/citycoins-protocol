@@ -407,6 +407,7 @@
             amount: amount,
             shares: shares,
             epoch: epo,
+            held: (var-get held-mia),
           },
         })
         (ok {
@@ -517,6 +518,7 @@
                   reserve: u0,
                   proceeds: u0,
                   members: u0,
+                  final-proceeds-index: final-proceeds,
                 },
               })
               true
@@ -530,6 +532,7 @@
               mia: take,
               shares: shares-out,
               epoch: epo,
+              held: (var-get held-mia),
             },
           })
           (ok {
@@ -603,6 +606,7 @@
           reserve: free,
           proceeds: (var-get current-proceeds),
           members: (var-get members),
+          final-proceeds-index: final-proceeds,
         },
       })
       (var-set current-proceeds u0)
