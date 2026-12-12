@@ -336,6 +336,17 @@
               (var-set total-shares (/ shares RESCALE))
               (var-set scale next)
               (map-set scale-start next new-proceeds)
+              (print {
+                notification: "rung-rescale",
+                payload: {
+                  epoch: (var-get epoch),
+                  scale: next,
+                  proceeds-index: new-proceeds,
+                  unfilled-index: (var-get unfilled-index),
+                  total-shares: (var-get total-shares),
+                },
+              })
+              true
             )
             (begin
               (var-set unfilled-index new-index)
