@@ -767,15 +767,11 @@
   )
 )
 
-(define-private (on-book)
-  (market-size)
-)
-
 (define-private (pull-to-held-mia (amount uint))
   (let ((have (var-get held-mia)))
     (if (>= have amount)
       (ok true)
-      (let ((on-market (on-book)))
+      (let ((on-market (market-size)))
         (asserts! (>= on-market (- amount have)) ERR_INSUFFICIENT)
         (try! (as-contract? ()
           (try! (contract-call? MARKET cancel-offer))
