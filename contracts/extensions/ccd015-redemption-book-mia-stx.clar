@@ -175,6 +175,11 @@
   (begin
     (try! (is-dao-or-extension))
     (var-set paused pause)
+    ;; sellers could not place offers while paused: unpausing restarts the
+    ;; 3-day notice on the last fuel (bounty mxo4ye11 H)
+    (and (not pause) (> (var-get fuel-locked) u0)
+      (var-set fuel-unlocks-at (+ burn-block-height CROSS_DELAY))
+    )
     (ok (print {
       notification: "set-paused",
       payload: { paused: pause },
