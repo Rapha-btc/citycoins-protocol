@@ -43,7 +43,7 @@
 (define-constant ERR_CROSS_COOLDOWN (err u15013))
 (define-constant CROSS_COOLDOWN u2)
 (define-constant ERR_CROSS_NOT_OPEN (err u15014))
-(define-constant ERR_EVICTOR_LOCKED (err u15015)) ;; an offer that evicted another cannot cancel or raise its price for MIN_OFFER_AGE
+(define-constant ERR_EVICTOR_LOCKED (err u15015)) ;; an offer that evicted another cannot cancel or raise its price for MIN_OFFER_AGE + CROSS_COOLDOWN
 (define-constant CROSS_DELAY u432) ;; 3 days of burn blocks after the first update-par
 (define-constant MIN_OFFER_AGE u2)
 (define-constant RUNG_MIN_DEPOSIT u10000000000)
@@ -124,8 +124,15 @@
   )
 )
 
+;; an evictor stays locked MIN_OFFER_AGE + CROSS_COOLDOWN (4 blocks): its offer
+;; is fillable for at least one cross slot before it can be cancelled
 (define-read-only (evictor-locked? (who principal))
-  (and (default-to false (map-get? evictor who)) (not (fillable? who)))
+  (and
+    (default-to false (map-get? evictor who))
+    (< burn-block-height
+      (+ (default-to u0 (map-get? offer-placed-at who)) MIN_OFFER_AGE CROSS_COOLDOWN)
+    )
+  )
 )
 
 (define-read-only (fillable? (who principal))
