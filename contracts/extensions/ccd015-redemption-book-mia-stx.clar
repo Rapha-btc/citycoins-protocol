@@ -425,6 +425,27 @@
   )
 )
 
+;; A rung takes part of its seated offer back and keeps the rest seated at
+;; new-ask-ustx, so a member withdraw never unseats a remainder under the
+;; minimum (bounty mxo4ye11 F). Rungs only (fixed, known code that always asks
+;; at or below par and leaves a non-zero rest); rungs are never evictors.
+(define-public (reduce-offer (amount uint) (new-ask-ustx uint))
+  (let ((owner tx-sender) (book (var-get offer-book)))
+    (asserts! (is-rung owner) ERR_UNAUTHORIZED)
+    (var-set target-owner owner)
+    (let (
+        (cur (unwrap! (element-at? (filter is-target-owner book) u0) ERR_OFFER_NOT_FOUND))
+        (nrec { owner: owner, amount: (- (get amount cur) amount), ustx: new-ask-ustx })
+        (res (fold insert-step (filter not-target-owner book) { nrec: nrec, out: (list), placed: false }))
+      )
+      (try! (refund-rec { owner: owner, amount: amount, ustx: u0 }))
+      (var-set offer-book (if (get placed res) (get out res) (push-rec (get out res) nrec)))
+      (print { notification: "reduce-offer", payload: nrec })
+      (ok true)
+    )
+  )
+)
+
 ;; --- crossing (the DAO side) ----------------------------------------------
 
 ;; Spend the contract's own STX on the book, cheapest first, skipping offers
