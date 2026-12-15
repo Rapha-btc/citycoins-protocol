@@ -43,6 +43,7 @@
 (define-constant ERR_CROSS_COOLDOWN (err u15013))
 (define-constant CROSS_COOLDOWN u2)
 (define-constant ERR_CROSS_NOT_OPEN (err u15014))
+(define-constant ERR_EVICTOR_LOCKED (err u15015)) ;; an offer that evicted another cannot cancel or raise its price for MIN_OFFER_AGE
 (define-constant CROSS_DELAY u432) ;; 3 days of burn blocks after the first update-par
 (define-constant MIN_OFFER_AGE u2)
 (define-constant RUNG_MIN_DEPOSIT u10000000000)
@@ -101,6 +102,8 @@
 (define-data-var last-cross-burn uint u0)
 (define-data-var cross-opens-at uint u0)
 (define-map offer-placed-at principal uint)
+;; owners whose current offer evicted the worst offer of a full book
+(define-map evictor principal bool)
 
 ;; PUBLIC FUNCTIONS
 
@@ -113,6 +116,10 @@
     RUNG_MIN_DEPOSIT
     (var-get min-deposit)
   )
+)
+
+(define-read-only (evictor-locked? (who principal))
+  (and (default-to false (map-get? evictor who)) (not (fillable? who)))
 )
 
 (define-read-only (fillable? (who principal))
@@ -239,6 +246,7 @@
     (asserts! (at-or-below-par? amount ask-ustx) ERR_ABOVE_PAR)
     (var-set target-owner owner)
     (asserts! (is-eq (len (filter is-target-owner book)) u0) ERR_HAS_OFFER)
+    (map-delete evictor owner)
     (try! (contract-call? MIA_TOKEN_V2 transfer amount owner current-contract none))
     (let (
         (open (filter not-rung-offer book))
@@ -250,6 +258,7 @@
               ERR_BOOK_FULL
             )
             (try! (refund-rec worst))
+            (map-set evictor owner true)
             (var-set target-owner (get owner worst))
             (filter not-target-owner book)
           )
@@ -308,6 +317,14 @@
       )
       (asserts! (<= namount MAX_PER_TRANSACTION) ERR_INVALID_OFFER)
       (asserts! (at-or-below-par? namount new-ask-ustx) ERR_ABOVE_PAR)
+      ;; an evictor cannot raise its price per MIA inside the age window (bounty mxjgk5iw, mxjk3qo3)
+      (asserts!
+        (or
+          (not (evictor-locked? owner))
+          (<= (* new-ask-ustx (get amount cur)) (* (get ustx cur) namount))
+        )
+        ERR_EVICTOR_LOCKED
+      )
       (and
         (> adding u0)
         (try! (contract-call? MIA_TOKEN_V2 transfer adding owner current-contract none))
@@ -338,6 +355,9 @@
     (var-set target-owner tx-sender)
     (let ((mine (filter is-target-owner book)))
       (asserts! (> (len mine) u0) ERR_OFFER_NOT_FOUND)
+      ;; an evictor cannot undo its eviction inside the age window (bounty mxjgk5iw, mxjk3qo3)
+      (asserts! (not (evictor-locked? tx-sender)) ERR_EVICTOR_LOCKED)
+      (map-delete evictor tx-sender)
       (try! (refund-rec (unwrap-panic (element-at? mine u0))))
       (var-set offer-book (filter not-target-owner book))
     )
