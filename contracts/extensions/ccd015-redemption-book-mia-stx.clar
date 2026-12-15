@@ -388,7 +388,15 @@
             (push-rec (get out res) nrec)
           ))
       )
-      (map-set offer-placed-at owner burn-block-height)
+      ;; the age restarts only when MIA is added or the price per MIA goes up:
+      ;; a lower or same price keeps it, so it never re-arms an evictor lock (bounty mxo4ye11 B)
+      (and
+        (or
+          (> adding u0)
+          (> (* new-ask-ustx (get amount cur)) (* (get ustx cur) namount))
+        )
+        (map-set offer-placed-at owner burn-block-height)
+      )
       (print {
         notification: "change-offer",
         payload: nrec,
