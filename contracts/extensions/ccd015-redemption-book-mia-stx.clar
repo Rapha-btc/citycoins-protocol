@@ -43,7 +43,7 @@
 (define-constant ERR_CROSS_COOLDOWN (err u15013))
 (define-constant CROSS_COOLDOWN u2)
 (define-constant ERR_CROSS_NOT_OPEN (err u15014))
-(define-constant CROSS_DELAY u1008)
+(define-constant CROSS_DELAY u432) ;; 3 days of burn blocks after the first update-par
 (define-constant MIN_OFFER_AGE u2)
 (define-constant RUNG_MIN_DEPOSIT u10000000000)
 (define-map RUNGS principal bool)
@@ -73,6 +73,9 @@
 (define-constant MINING_TREASURY 'SP8A9HZ3PKST0S42VM9523Z9NV42SZ026V4K39WH.ccd002-treasury-mia-mining-v3)
 ;; the pox5 staking contract CCIP-027 moved the mining treasury into
 (define-constant POX5_STAKING 'SPN4Y5QPGQA8882ZXW90ADC2DHYXMSTN8VAR8C3X.ccd014-pox5-staking-mia)
+;; where dao-recall-stx returns the unspent STX budget: it is converted yield,
+;; so it goes back to the rewards side, not into par's backing
+(define-constant REWARDS_TREASURY 'SP8A9HZ3PKST0S42VM9523Z9NV42SZ026V4K39WH.ccd002-treasury-mia-rewards-v3)
 
 ;; --- par -------------------------------------------------------------------
 ;; update-par (DAO) commits the formula: STX backing over combined v1 + v2
@@ -161,20 +164,21 @@
   )
 )
 
-;; DAO exit for the unspent STX budget (bounty mw4761 H5): all of it to the
-;; mining treasury, which par already counts as backing.
+;; DAO exit for the unspent STX budget (bounty mw4761 H5): all of it back to
+;; the rewards treasury it was converted from. Sending it to the mining
+;; treasury would raise par with yield that was never backing.
 (define-public (dao-recall-stx)
   (let ((balance (stx-get-balance current-contract)))
     (try! (is-dao-or-extension))
     (asserts! (> balance u0) ERR_NO_BUDGET)
     (try! (as-contract? ((with-stx balance))
-      (try! (stx-transfer? balance current-contract MINING_TREASURY))
+      (try! (stx-transfer? balance current-contract REWARDS_TREASURY))
     ))
     (ok (print {
       notification: "dao-recall-stx",
       payload: {
         amount: balance,
-        to: MINING_TREASURY,
+        to: REWARDS_TREASURY,
       },
     }))
   )

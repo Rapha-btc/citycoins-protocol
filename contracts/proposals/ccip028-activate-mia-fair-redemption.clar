@@ -26,6 +26,12 @@
     (try! (contract-call? 'SP8A9HZ3PKST0S42VM9523Z9NV42SZ026V4K39WH.base-dao
       set-extension .ccd016-swap-vault-mia-v2 true
     ))
+    ;; ccd013 pays first come, first served from the rewards treasury that
+    ;; dao-recall-stx refills: turn it off so the book is the only redemption
+    ;; path and recalled STX stays parked (bounty mxjgk5iw, mxmif5jw)
+    (try! (contract-call? 'SP8A9HZ3PKST0S42VM9523Z9NV42SZ026V4K39WH.base-dao
+      set-extension 'SP2PABAF9FTAJYNFZH93XENAJ8FVY99RRM50D2JG9.ccd013-burn-to-exit-mia false
+    ))
     (try! (contract-call?
       'SP8A9HZ3PKST0S42VM9523Z9NV42SZ026V4K39WH.ccd002-treasury-mia-rewards-v3
       set-allowed 'SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token true
