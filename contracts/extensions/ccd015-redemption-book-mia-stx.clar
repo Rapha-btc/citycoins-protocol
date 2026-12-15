@@ -97,6 +97,17 @@
 (define-data-var target-owner principal 'SP000000000000000000002Q6VF78)
 
 (define-data-var total-burned-mia uint u0)
+
+;; Developer pay: the first 20M MIA the book buys are not burned but held for the
+;; two developers, paid half each from DEV_VESTS_AT (~6 months after 2026-12-15).
+;; The STX spent on exits is the same either way.
+(define-constant DEV_RAPHA 'SP3PG1594FP1PS252REV00W2SB08VQ0PTZRJ872SG)
+(define-constant DEV_FRIEDGER 'SP3ESHH5K4RDSN7Z0CE1X4S674FT85HZW7DAR1HT0)
+(define-constant DEV_MIA_TOTAL u20000000000000) ;; 20M MIA
+(define-constant DEV_VESTS_AT u1006600) ;; burn block, ~6 months after 980312
+(define-constant ERR_DEV_LOCKED (err u15016))
+(define-data-var dev-total uint u0) ;; MIA ever kept for the developers, capped at 20M
+(define-data-var dev-held uint u0) ;; MIA kept and not paid yet
 (define-data-var total-spent-ustx uint u0)
 (define-data-var last-cross-burn uint u0)
 ;; STX the vault just fueled: not crossable until fuel-unlocks-at, so sellers
@@ -455,6 +466,24 @@
   )
 )
 
+;; Anyone pays the developers the MIA held so far, half each, once vested.
+(define-public (pay-devs)
+  (let (
+      (held (var-get dev-held))
+      (half (/ held u2))
+      (rest (- held half))
+    )
+    (asserts! (>= burn-block-height DEV_VESTS_AT) ERR_DEV_LOCKED)
+    (asserts! (> half u0) ERR_DEV_LOCKED)
+    (try! (as-contract? ((with-ft MIA_TOKEN_V2 "miamicoin" held))
+      (try! (contract-call? MIA_TOKEN_V2 transfer half current-contract DEV_RAPHA none))
+      (try! (contract-call? MIA_TOKEN_V2 transfer rest current-contract DEV_FRIEDGER none))
+    ))
+    (var-set dev-held u0)
+    (ok (print { notification: "pay-devs", payload: { rapha: half, friedger: rest } }))
+  )
+)
+
 ;; --- crossing (the DAO side) ----------------------------------------------
 
 ;; Spend the contract's own STX on the book, cheapest first, skipping offers
@@ -498,11 +527,22 @@
         ))
         true
       )
-      ;; permanently out of supply - this is the whole point
-      (try! (as-contract? ((with-ft MIA_TOKEN_V2 "miamicoin" acquired))
-        (try! (contract-call? MIA_TOKEN_V2 burn acquired current-contract))
-      ))
-      (var-set total-burned-mia (+ (var-get total-burned-mia) acquired))
+      (let (
+          (dev-room (- DEV_MIA_TOTAL (var-get dev-total)))
+          (to-dev (if (< acquired dev-room) acquired dev-room))
+          (burned (- acquired to-dev))
+        )
+        ;; the first 20M MIA bought are held for the developers, the rest is burned:
+        ;; permanently out of supply - this is the whole point
+        (var-set dev-total (+ (var-get dev-total) to-dev))
+        (var-set dev-held (+ (var-get dev-held) to-dev))
+        (and (> burned u0)
+          (try! (as-contract? ((with-ft MIA_TOKEN_V2 "miamicoin" burned))
+            (try! (contract-call? MIA_TOKEN_V2 burn burned current-contract))
+          ))
+        )
+        (var-set total-burned-mia (+ (var-get total-burned-mia) burned))
+      )
       (var-set total-spent-ustx (+ (var-get total-spent-ustx) spent))
       (print {
         notification: "cross-book",
