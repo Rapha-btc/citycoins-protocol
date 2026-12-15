@@ -687,7 +687,8 @@
             (begin
               (unwrap-panic (stx-transfer? remaining current-contract (get owner entry)))
               (let ((left (- amount taken)))
-                (if (< left RUNG_MIN_DEPOSIT)
+                ;; a rung keeps its remainder seated in its reserved seat (bounty mxjgk5iw)
+                (if (and (< left RUNG_MIN_DEPOSIT) (not (is-rung (get owner entry))))
                   (merge acc {
                     remaining: u0,
                     spent: (+ (get spent acc) remaining),
