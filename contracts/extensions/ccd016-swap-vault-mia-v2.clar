@@ -399,6 +399,8 @@
     (try! (as-contract? ((with-stx amount))
       (try! (stx-transfer? amount current-contract STX_FAIR_BOOK))
     ))
+    ;; the book keeps this STX uncrossable for CROSS_DELAY (3 days)
+    (try! (contract-call? .ccd015-redemption-book-mia-stx note-fuel amount))
     ;; a batch the book sold out has no exit call here: its proceeds do
     (close-if-empty)
     (ok (print {

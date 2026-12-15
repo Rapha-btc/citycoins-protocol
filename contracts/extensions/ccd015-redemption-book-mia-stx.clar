@@ -101,6 +101,12 @@
 (define-data-var total-spent-ustx uint u0)
 (define-data-var last-cross-burn uint u0)
 (define-data-var cross-opens-at uint u0)
+;; STX the vault just fueled: not crossable until fuel-unlocks-at, so sellers
+;; get CROSS_DELAY to see the budget and place offers before it is spent.
+;; A fuel landing while a lock is open joins it (it never extends the lock),
+;; so repeated small fuels cannot freeze the budget already unlocked.
+(define-data-var fuel-locked uint u0)
+(define-data-var fuel-unlocks-at uint u0)
 (define-map offer-placed-at principal uint)
 ;; owners whose current offer evicted the worst offer of a full book
 (define-map evictor principal bool)
@@ -178,6 +184,8 @@
   (let ((balance (stx-get-balance current-contract)))
     (try! (is-dao-or-extension))
     (asserts! (> balance u0) ERR_NO_BUDGET)
+    (var-set fuel-locked u0)
+    (var-set fuel-unlocks-at u0)
     (try! (as-contract? ((with-stx balance))
       (try! (stx-transfer? balance current-contract REWARDS_TREASURY))
     ))
@@ -186,6 +194,35 @@
       payload: {
         amount: balance,
         to: REWARDS_TREASURY,
+      },
+    }))
+  )
+)
+
+(define-read-only (get-locked-fuel)
+  (if (< burn-block-height (var-get fuel-unlocks-at))
+    (var-get fuel-locked)
+    u0
+  )
+)
+
+;; the vault calls this right after it sends STX here (fuel-fair-book)
+(define-public (note-fuel (amount uint))
+  (begin
+    (try! (is-dao-or-extension))
+    (if (< burn-block-height (var-get fuel-unlocks-at))
+      (var-set fuel-locked (+ (var-get fuel-locked) amount))
+      (begin
+        (var-set fuel-locked amount)
+        (var-set fuel-unlocks-at (+ burn-block-height CROSS_DELAY))
+      )
+    )
+    (ok (print {
+      notification: "note-fuel",
+      payload: {
+        amount: amount,
+        locked: (var-get fuel-locked),
+        unlocks-at: (var-get fuel-unlocks-at),
       },
     }))
   )
@@ -375,7 +412,11 @@
 ;; above par, and burn the MIA bought. Anyone may call; the payer is this
 ;; contract and nothing goes to the caller, so a seller may call it too.
 (define-public (cross-book)
-  (let ((budget (stx-get-balance current-contract)))
+  (let (
+      (balance (stx-get-balance current-contract))
+      (locked (get-locked-fuel))
+      (budget (if (> balance locked) (- balance locked) u0))
+    )
     (asserts! (not (var-get paused)) ERR_PAUSED)
     (asserts! (> budget u0) ERR_NO_BUDGET)
     (asserts! (> (var-get par-scaled) u0) ERR_PAR_NOT_SET)
