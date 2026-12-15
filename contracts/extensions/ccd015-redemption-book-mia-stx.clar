@@ -42,9 +42,8 @@
 (define-constant ERR_PAR_CALCULATION (err u15012))
 (define-constant ERR_CROSS_COOLDOWN (err u15013))
 (define-constant CROSS_COOLDOWN u2)
-(define-constant ERR_CROSS_NOT_OPEN (err u15014))
 (define-constant ERR_EVICTOR_LOCKED (err u15015)) ;; an offer that evicted another cannot cancel or raise its price for MIN_OFFER_AGE + CROSS_COOLDOWN
-(define-constant CROSS_DELAY u432) ;; 3 days of burn blocks after the first update-par
+(define-constant CROSS_DELAY u432) ;; 3 days of burn blocks a vault fuel waits before it can be crossed
 (define-constant MIN_OFFER_AGE u2)
 (define-constant RUNG_MIN_DEPOSIT u10000000000)
 (define-map RUNGS principal bool)
@@ -100,7 +99,6 @@
 (define-data-var total-burned-mia uint u0)
 (define-data-var total-spent-ustx uint u0)
 (define-data-var last-cross-burn uint u0)
-(define-data-var cross-opens-at uint u0)
 ;; STX the vault just fueled: not crossable until fuel-unlocks-at, so sellers
 ;; get CROSS_DELAY to see the budget and place offers before it is spent.
 ;; A fuel landing while a lock is open joins it (it never extends the lock),
@@ -253,9 +251,6 @@
     (try! (is-dao-or-extension))
     (asserts! (> snapshot u0) ERR_PAR_CALCULATION)
     (var-set par-scaled snapshot)
-    (and (is-eq (var-get cross-opens-at) u0)
-      (var-set cross-opens-at (+ burn-block-height CROSS_DELAY))
-    )
     (ok (print {
       notification: "update-par",
       payload: {
@@ -427,7 +422,6 @@
     (asserts! (not (var-get paused)) ERR_PAUSED)
     (asserts! (> budget u0) ERR_NO_BUDGET)
     (asserts! (> (var-get par-scaled) u0) ERR_PAR_NOT_SET)
-    (asserts! (>= burn-block-height (var-get cross-opens-at)) ERR_CROSS_NOT_OPEN)
     (asserts! (>= burn-block-height (+ (var-get last-cross-burn) CROSS_COOLDOWN))
       ERR_CROSS_COOLDOWN
     )
