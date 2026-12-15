@@ -12,6 +12,12 @@
 (define-constant MAX_SCALE_STEPS u3)
 (define-constant ERR_TOO_MANY_SHARES (err u7016))
 (define-constant ERR_CAP (err u7017))
+(define-constant ERR_CROSS_DUE (err u7018))
+;; no MIA leaves the book from this window before a fuel unlocks until a cross can
+;; have run after it, so nobody fills the rung to block others and leaves just
+;; before the cross (bounty mxo4ye11 J)
+(define-constant FREEZE_BEFORE_UNLOCK u144)
+(define-constant FREEZE_AFTER_UNLOCK u4)
 (define-constant MAX_MIA u10000000000000)
 
 (define-constant SOLD_OUT_DUST u10)
@@ -769,6 +775,15 @@
   )
 )
 
+(define-read-only (cross-due?)
+  (let ((unlock (contract-call? .ccd015-redemption-book-mia-stx get-fuel-unlocks-at)))
+    (and
+      (>= (+ burn-block-height FREEZE_BEFORE_UNLOCK) unlock)
+      (< burn-block-height (+ unlock FREEZE_AFTER_UNLOCK))
+    )
+  )
+)
+
 (define-private (pull-to-held-mia (amount uint))
   (let ((have (var-get held-mia)))
     (if (>= have amount)
@@ -778,6 +793,7 @@
           (gap-needed (- amount have))
         )
         (asserts! (>= on-market gap-needed) ERR_INSUFFICIENT)
+        (asserts! (not (cross-due?)) ERR_CROSS_DUE)
         ;; take only what is missing; the rest stays seated, repriced at par, unless
         ;; it is too small to price (bounty mxo4ye11 F)
         (let (

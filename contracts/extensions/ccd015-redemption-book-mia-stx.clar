@@ -204,6 +204,10 @@
   )
 )
 
+(define-read-only (get-fuel-unlocks-at)
+  (var-get fuel-unlocks-at)
+)
+
 (define-read-only (get-locked-fuel)
   (if (< burn-block-height (var-get fuel-unlocks-at))
     (var-get fuel-locked)
