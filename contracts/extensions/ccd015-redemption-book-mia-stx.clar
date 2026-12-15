@@ -215,8 +215,17 @@
 (define-public (note-fuel (amount uint))
   (begin
     (try! (is-dao-or-extension))
+    ;; a fuel during an open lock joins it; it restarts the clock only if it is bigger
+    ;; than what is already locked, so a dust lock cannot shorten a real fuel's notice
+    ;; and dust cannot keep pushing the unlock back
     (if (< burn-block-height (var-get fuel-unlocks-at))
-      (var-set fuel-locked (+ (var-get fuel-locked) amount))
+      (begin
+        (if (> amount (var-get fuel-locked))
+          (var-set fuel-unlocks-at (+ burn-block-height CROSS_DELAY))
+          true
+        )
+        (var-set fuel-locked (+ (var-get fuel-locked) amount))
+      )
       (begin
         (var-set fuel-locked amount)
         (var-set fuel-unlocks-at (+ burn-block-height CROSS_DELAY))
