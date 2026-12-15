@@ -428,13 +428,15 @@
     (try! (sync))
     (let (
         (to-push (var-get held-mia))
-        ;; with nothing resting to add, a seated offer is still repriced at
-        ;; the current par (change-offer none)
-        (pushed (if (and
-            (or (> to-push u0) (> (market-size) u0))
-            (>= (+ to-push (market-size)) MIN_MARKET)
-          )
-          (match (push-to-market to-push)
+        ;; held MIA goes to the book only if the total reaches MIN_MARKET; a seated
+        ;; offer, even a remainder under MIN_MARKET, is always repriced at the current
+        ;; par (push-to-market u0 = change-offer none) (bounty mxo4ye11 E)
+        (add (if (>= (+ to-push (market-size)) MIN_MARKET)
+          to-push
+          u0
+        ))
+        (pushed (if (> (+ add (market-size)) u0)
+          (match (push-to-market add)
             n n
             e u0
           )
